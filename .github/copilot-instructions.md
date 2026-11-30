@@ -1,0 +1,11 @@
+# Project Instructions: ScanSheet (Flutter Material 3 Inventory App)
+- Architecture: Feature-first folder structure under `lib/` (`core/`, `data/`, `features/home/`, `features/counting/`, `features/results/`).
+- State management: Riverpod (`flutter_riverpod`) or ChangeNotifier/Provider—keep business logic out of widgets.
+- Local DB: Drift (`drift` + `sqlite3_flutter_libs`) for SQLite persistence.
+- Design System — Strict Material Design 3 (M3 / Material You):
+  - Enable `useMaterial3: true` across both Light and Dark themes.
+  - Seed color: `#9E0B0F` (`ColorScheme.fromSeed(seedColor: Color(0xFF9E0B0F))`), supporting both Light Mode and Dark Mode (`ThemeMode.system` with manual toggle in Settings).
+  - Typography: `Roboto` across the entire `TextTheme` (bundled offline in `assets/fonts/` so offline store devices never fail font loading).
+  - Components: Always use standard M3 widgets (`SegmentedButton`, `FilterChip`, `AlertDialog`, `FilledButton`, `FilledButton.tonal`, `OutlinedButton`, `IconButton.filledTonal`, `Card`, `SearchBar`, `ModalBottomSheet`, `SnackBar`). Never build custom button or toggle containers from scratch.
+  - Item Card Status Colors: Use the `CountStatusColors` `ThemeExtension` (soft green container when `actualQty == expectedQty`, soft error/rose container when `actualQty > expectedQty`, standard `surfaceContainerLowest` when uncounted/under).
+- Always run `flutter analyze` after generating code and fix all warnings or type errors.
