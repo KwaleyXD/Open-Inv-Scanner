@@ -302,9 +302,13 @@ lib/
   features/counting/           Counting state, scanners, and item widgets
   features/results/            Saved counts and export actions
 assets/fonts/                  Bundled Roboto fonts
+assets/icon/                   Source artwork for platform app icons
 assets/sounds/                 Scan success and error sounds
 test/                          Data, scanning, and widget tests
 ```
+
+The original [app icon](assets/icon/app_icon.png) is kept as source artwork;
+the platform-specific icon files are stored in their respective runner folders.
 
 ## Dependencies
 
