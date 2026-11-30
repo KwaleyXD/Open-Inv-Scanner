@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/theme/app_theme.dart';
 import 'core/theme/theme_mode_provider.dart';
+import 'features/home/home_screen.dart';
 
 void main() {
   runApp(const ProviderScope(child: InventoryScannerApp()));
@@ -54,7 +55,7 @@ class _InventoryScannerAppState extends ConsumerState<InventoryScannerApp>
         theme: AppTheme.light(colorScheme: lightDynamic),
         darkTheme: AppTheme.dark(colorScheme: darkDynamic),
         themeMode: themeMode,
-        home: const Scaffold(body: Center(child: Text('Inventory Scanner'))),
+        home: const HomeScreen(),
       ),
     );
   }
