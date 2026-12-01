@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inventory_scanner/features/counting/camera_scan_gate.dart';
@@ -6,6 +7,124 @@ import 'package:inventory_scanner/features/counting/hid_scanner_listener.dart';
 
 void main() {
   Duration ms(int v) => Duration(milliseconds: v);
+
+  List<Offset> corners(Rect rect) => [
+    rect.topLeft,
+    rect.topRight,
+    rect.bottomRight,
+    rect.bottomLeft,
+  ];
+
+  test('live guide requires at least 80% of the barcode area', () {
+    bool inside(Rect barcode) => barcodeInsideGuide(
+      corners: corners(barcode),
+      cameraSize: const Size(200, 200),
+      previewSize: const Size(200, 200),
+      guide: const Rect.fromLTWH(50, 50, 100, 100),
+    );
+
+    expect(inside(const Rect.fromLTWH(50, 50, 100, 100)), isTrue);
+    expect(inside(const Rect.fromLTWH(30, 50, 100, 100)), isTrue);
+    expect(inside(const Rect.fromLTWH(29, 50, 100, 100)), isFalse);
+    expect(inside(const Rect.fromLTWH(40, 40, 100, 100)), isTrue);
+    expect(inside(const Rect.fromLTWH(39, 39, 100, 100)), isFalse);
+    expect(inside(const Rect.fromLTWH(160, 50, 30, 30)), isFalse);
+  });
+
+  test(
+    'guide overlap uses the rotated barcode shape, not its bounding box',
+    () {
+      const guide = Rect.fromLTWH(0, 0, 100, 100);
+      bool inside(List<Offset> points) => barcodeInsideGuide(
+        corners: points,
+        cameraSize: const Size(100, 100),
+        previewSize: const Size(100, 100),
+        guide: guide,
+      );
+
+      expect(
+        inside(const [
+          Offset(-20, 50),
+          Offset(50, -20),
+          Offset(120, 50),
+          Offset(50, 120),
+        ]),
+        isTrue,
+      );
+      expect(
+        inside(const [
+          Offset(-50, 50),
+          Offset(50, -50),
+          Offset(150, 50),
+          Offset(50, 150),
+        ]),
+        isFalse,
+      );
+    },
+  );
+
+  test('guide mapping accounts for cover cropping and missing geometry', () {
+    bool inside(List<Offset> points, Size camera) => barcodeInsideGuide(
+      corners: points,
+      cameraSize: camera,
+      previewSize: const Size(400, 200),
+      guide: const Rect.fromLTWH(80, 52, 240, 96),
+    );
+
+    expect(
+      inside(
+        corners(const Rect.fromLTWH(80, 152, 240, 96)),
+        const Size(400, 400),
+      ),
+      isTrue,
+    );
+    expect(
+      inside(
+        corners(const Rect.fromLTWH(80, 52, 240, 96)),
+        const Size(400, 400),
+      ),
+      isFalse,
+    );
+    expect(
+      inside(
+        corners(const Rect.fromLTWH(160, 104, 480, 192)),
+        const Size(800, 400),
+      ),
+      isTrue,
+    );
+    expect(inside(const [], const Size(400, 400)), isFalse);
+    expect(inside(corners(Rect.zero), const Size(400, 400)), isFalse);
+    expect(
+      inside(corners(const Rect.fromLTWH(1, 1, 10, 10)), Size.zero),
+      isFalse,
+    );
+  });
+
+  test('out-of-guide sightings keep the automatic cooldown active', () async {
+    var now = DateTime(2026);
+    final gate = CameraScanGate(now: () => now);
+    final scanned = <String>[];
+    Future<void> detect(List<String> eligible, List<String> sighted) =>
+        gate.handle(
+          eligible,
+          sightedCodes: sighted,
+          manual: false,
+          minimumDelay: ms(100),
+          onBarcode: (code) async {
+            scanned.add(code);
+            return true;
+          },
+        );
+    await detect(['A'], ['A']);
+    now = now.add(ms(1000));
+    await detect([], ['A']);
+    now = now.add(ms(1000));
+    await detect(['A'], ['A']);
+    expect(scanned, ['A']);
+    now = now.add(ms(1800));
+    await detect(['A'], ['A']);
+    expect(scanned, ['A', 'A']);
+  });
 
   test('HID buffer accepts fast keystrokes and drops slow typing', () {
     final buffer = HidScanBuffer();

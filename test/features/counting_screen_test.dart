@@ -294,7 +294,7 @@ void main() {
       addTearDown(tester.view.reset);
       final container = ProviderContainer();
       addTearDown(container.dispose);
-      var validScans = 0;
+      final validScans = <String>[];
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -302,8 +302,8 @@ void main() {
             theme: AppTheme.light(),
             home: Scaffold(
               body: CameraScannerPanel(
-                onBarcode: (_) async {
-                  validScans++;
+                onBarcode: (code) async {
+                  validScans.add(code);
                   return true;
                 },
                 onPhotoBarcodes: (_) async {},
@@ -317,20 +317,58 @@ void main() {
       await tester.tap(find.text('Manual'));
       await tester.pumpAndSettle();
       const capture = BarcodeCapture(
-        barcodes: [Barcode(rawValue: '4006381333931')],
+        barcodes: [
+          Barcode(
+            rawValue: 'outside',
+            corners: [
+              Offset(100, 10),
+              Offset(500, 10),
+              Offset(500, 80),
+              Offset(100, 80),
+            ],
+          ),
+          Barcode(
+            rawValue: '4006381333931',
+            corners: [
+              Offset(100, 160),
+              Offset(500, 160),
+              Offset(500, 300),
+              Offset(100, 300),
+            ],
+          ),
+        ],
+      );
+      const outsideCapture = BarcodeCapture(
+        barcodes: [
+          Barcode(
+            rawValue: 'outside',
+            corners: [
+              Offset(100, 10),
+              Offset(500, 10),
+              Offset(500, 80),
+              Offset(100, 80),
+            ],
+          ),
+        ],
       );
       tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
         capture,
       );
       await tester.pumpAndSettle();
-      expect(validScans, 0);
+      expect(validScans, isEmpty);
       await tester.tap(find.text('Tap to scan'));
       await tester.pumpAndSettle();
       tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        outsideCapture,
+      );
+      await tester.pumpAndSettle();
+      expect(validScans, isEmpty);
+      expect(find.text('Tap to scan'), findsNothing);
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
         capture,
       );
       await tester.pumpAndSettle();
-      expect(validScans, 1);
+      expect(validScans, ['4006381333931']);
       expect(find.text('Tap to scan'), findsOneWidget);
 
       tester.widget<Slider>(find.byType(Slider)).onChanged!(0.1);

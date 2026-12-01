@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,15 +36,37 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
     super.dispose();
   }
 
-  Future<void> _onDetect(BarcodeCapture capture) async {
+  Future<void> _onDetect(
+    BarcodeCapture capture,
+    Size previewSize,
+    Rect guide,
+  ) async {
     if (_capturing) return;
+    final state = _controller.value;
+    final cameraSize = switch (state.deviceOrientation) {
+      DeviceOrientation.landscapeLeft ||
+      DeviceOrientation.landscapeRight => state.size.flipped,
+      DeviceOrientation.portraitUp ||
+      DeviceOrientation.portraitDown => state.size,
+    };
     final codes = {
+      for (final b in capture.barcodes)
+        if (barcodeInsideGuide(
+          corners: b.corners,
+          cameraSize: cameraSize,
+          previewSize: previewSize,
+          guide: guide,
+        ))
+          if (b.rawValue?.trim() case final v? when v.isNotEmpty) v,
+    };
+    final sightedCodes = {
       for (final b in capture.barcodes)
         if (b.rawValue?.trim() case final v? when v.isNotEmpty) v,
     };
     try {
       await _gate.handle(
         codes,
+        sightedCodes: sightedCodes,
         manual: ref.read(cameraScanModeProvider) == CameraScanMode.manual,
         minimumDelay: ref.read(cameraScanDelayProvider),
         onBarcode: widget.onBarcode,
@@ -109,53 +132,65 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
         children: [
           SizedBox(
             height: 200,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                MobileScanner(
-                  controller: _controller,
-                  onDetect: _onDetect,
-                  errorBuilder: (context, error) => _CameraError(error: error),
-                ),
-                IgnorePointer(
-                  child: Center(
-                    child: Container(
-                      width: 240,
-                      height: 96,
-                      decoration: BoxDecoration(
-                        border: Border.all(
-                          color: scheme.primaryContainer,
-                          width: 3,
-                        ),
-                        borderRadius: BorderRadius.circular(16),
-                      ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final previewSize = constraints.biggest;
+                final guide = Rect.fromCenter(
+                  center: previewSize.center(Offset.zero),
+                  width: previewSize.width < 240 ? previewSize.width : 240,
+                  height: previewSize.height < 96 ? previewSize.height : 96,
+                );
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    MobileScanner(
+                      controller: _controller,
+                      onDetect: (capture) =>
+                          _onDetect(capture, previewSize, guide),
+                      errorBuilder: (context, error) =>
+                          _CameraError(error: error),
                     ),
-                  ),
-                ),
-                if (mode == CameraScanMode.manual && !_gate.isArmed)
-                  Material(
-                    color: scheme.scrim.withValues(alpha: 0.45),
-                    child: InkWell(
-                      onTap: _arm,
+                    IgnorePointer(
                       child: Center(
-                        child: FilledButton.icon(
-                          onPressed: _arm,
-                          icon: const Icon(Icons.qr_code_scanner),
-                          label: const Text('Tap to scan'),
+                        child: Container(
+                          width: guide.width,
+                          height: guide.height,
+                          decoration: BoxDecoration(
+                            border: Border.all(
+                              color: scheme.primaryContainer,
+                              width: 3,
+                            ),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                Positioned(
-                  right: 8,
-                  top: 8,
-                  child: IconButton.filledTonal(
-                    tooltip: 'Torch',
-                    icon: const Icon(Icons.flashlight_on_outlined),
-                    onPressed: _controller.toggleTorch,
-                  ),
-                ),
-              ],
+                    if (mode == CameraScanMode.manual && !_gate.isArmed)
+                      Material(
+                        color: scheme.scrim.withValues(alpha: 0.45),
+                        child: InkWell(
+                          onTap: _arm,
+                          child: Center(
+                            child: FilledButton.icon(
+                              onPressed: _arm,
+                              icon: const Icon(Icons.qr_code_scanner),
+                              label: const Text('Tap to scan'),
+                            ),
+                          ),
+                        ),
+                      ),
+                    Positioned(
+                      right: 8,
+                      top: 8,
+                      child: IconButton.filledTonal(
+                        tooltip: 'Torch',
+                        icon: const Icon(Icons.flashlight_on_outlined),
+                        onPressed: _controller.toggleTorch,
+                      ),
+                    ),
+                  ],
+                );
+              },
             ),
           ),
           Padding(

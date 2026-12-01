@@ -116,6 +116,7 @@ an APK or publishing it to an app store.
 
 Select **Camera** and allow camera access:
 
+- Live scans require at least 80% of the barcode to be inside the guide.
 - **Automatic** processes codes as they are detected. A code must be
   absent for at least 1.8 seconds after its last sighting before it can count
   again, preventing a label held in view from counting repeatedly.
