@@ -115,34 +115,34 @@ void main() {
     );
   });
 
-  test(
-    'missing barcode or price fails rather than exporting invented data',
-    () async {
-      await addLine(1, barcode: null);
-      await expectLater(
-        export(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('Missing barcodes for: SKU1'),
-          ),
+  test('exports missing barcodes as empty fields without dropping rows', () async {
+    await addLine(2, barcode: '', description: 'Empty barcode', actual: 2);
+    await addLine(1, barcode: null, description: 'No barcode', actual: 1);
+    await addLine(3);
+
+    expect((await export()).split('\r\n'), [
+      'Barcode,ProductName,Inspector,Location,Quantity,UoM,SellingPrice',
+      ',No barcode,INNO,MYYGISAAL - KEYBOARDS,1.0,TK,9999.0',
+      ',Empty barcode,INNO,MYYGISAAL - KEYBOARDS,2.0,TK,9999.0',
+      '8887910072448,PDF description,INNO,MYYGISAAL - KEYBOARDS,0.0,TK,9999.0',
+      '',
+    ]);
+  });
+
+  test('missing price fails even when the barcode is missing', () async {
+    await addLine(1, barcode: null, price: null);
+    await addLine(2, price: null);
+    await expectLater(
+      export(),
+      throwsA(
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          contains('Missing selling prices for: SKU1, SKU2'),
         ),
-      );
-      await db.delete(db.countLineItems).go();
-      await addLine(2, price: null);
-      await expectLater(
-        export(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            contains('Missing selling prices for: SKU2'),
-          ),
-        ),
-      );
-    },
-  );
+      ),
+    );
+  });
 
   test('file name replaces characters unsafe for a path', () async {
     final order = await db.select(db.countOrders).getSingle();

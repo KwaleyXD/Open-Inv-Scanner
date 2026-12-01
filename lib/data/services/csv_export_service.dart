@@ -43,16 +43,6 @@ class CsvExportService {
     List<CountLineItem> items,
     Map<String, MasterItem> masters,
   ) {
-    final missingBarcodes = [
-      for (final i in items)
-        if (i.barcode == null || i.barcode!.isEmpty) i.sku,
-    ];
-    if (missingBarcodes.isNotEmpty) {
-      throw StateError(
-        'Missing barcodes for: ${missingBarcodes.join(', ')}. '
-        'Reimport the count sheet with the updated app.',
-      );
-    }
     final missingPrices = [
       for (final i in items)
         if (masters[i.barcode] == null && i.unitPriceCents == null) i.sku,
@@ -71,7 +61,7 @@ class CsvExportService {
       buffer
         ..write(
           [
-            _text(i.barcode!),
+            _text(i.barcode ?? ''),
             _text(master?.productName ?? i.description),
             _text(order.counterName),
             _text(order.location),

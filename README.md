@@ -216,7 +216,7 @@ the extracted text positions to interpret rows. There is no OCR.
 
 Numeric EAN-8, UPC-A (12 digits), EAN-13, and GTIN-14 values are retained as
 barcode text, including leading zeroes. A line without one can still be counted
-manually, but cannot be exported until its barcode is available. UPC-A and its
+manually or by SKU and is exported with an empty barcode field. UPC-A and its
 zero-prefixed EAN-13 representation match the same product during catalog lookup,
 live/HID scanning, and photo confirmation; other leading zeroes are not removed.
 Wrapped SKU and description cells are joined around their price/quantity row.
@@ -255,9 +255,10 @@ count, not the expected quantity, and is written as `1.0`, `0.0`, etc.
 `SellingPrice` stays in cents with a decimal suffix: `14999.0` means 149.99,
 matching the inventory-system CSV format.
 
-For a barcode missing from the catalog, export uses the PDF description and
-saved unit price, with `TK` as the unit. It stops with an explicit error if any
-row lacks a barcode or a price; it does not invent a barcode or a zero price.
+For a barcode missing from the catalog or sheet, export uses the PDF description
+and saved unit price, with `TK` as the unit. Rows without a barcode have an empty
+`Barcode` field. Export stops with an explicit error if any row lacks a price;
+it does not invent a barcode or a zero price.
 For older sheets with missing data, import the catalog or reimport the PDF.
 
 Output is UTF-8 with a BOM, comma separated, and uses CRLF line endings;
