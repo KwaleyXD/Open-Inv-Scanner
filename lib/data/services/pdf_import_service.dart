@@ -106,7 +106,6 @@ class PdfImportService {
 
   static const _rowTolerance = 3.0;
   static const _columnTolerance = 8.0;
-  static const _lookupChunkSize = 500;
 
   static final _categoryRe = RegExp(r'^(\d{8})\s+(.+)$');
   static final _timestampRe = RegExp(
@@ -116,7 +115,7 @@ class PdfImportService {
   static final _counterRe = RegExp(
     r'^([A-Z0-9_-]+)[\\ ]([A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)+)$',
   );
-  static final _eanRe = RegExp(r'^\d{13}$');
+  static final _eanRe = RegExp(r'^(?:\d{8}|\d{12,14})$');
   static final _sizeRe = RegExp('^(\\d{2,3})(?:"|\'\'|\u201D|\u2033)');
   // Optional price (`899,99`, `1 299,00`) followed by optional integer qty.
   static final _priceQtyRe = RegExp(
@@ -158,7 +157,7 @@ class PdfImportService {
     ParsedCountSheet sheet, {
     bool replaceExisting = false,
   }) async {
-    final masters = await _lookupMasters({
+    final masters = await _db.findMasterItemsByBarcodes({
       for (final l in sheet.lines)
         if (l.barcode != null) l.barcode!,
     });
@@ -197,6 +196,7 @@ class PdfImportService {
               categoryName: Value(l.categoryName),
               sizeInches: Value(l.sizeInches),
               expectedQty: l.expectedQty,
+              unitPriceCents: Value(l.unitPriceCents),
             ),
         ]),
       );
@@ -211,25 +211,6 @@ class PdfImportService {
           .where((l) => masters.containsKey(l.barcode))
           .length,
     );
-  }
-
-  Future<Map<String, MasterItem>> _lookupMasters(Set<String> barcodes) async {
-    final result = <String, MasterItem>{};
-    final list = barcodes.toList();
-    // Chunked to stay under SQLite's bound-variable limit.
-    for (var i = 0; i < list.length; i += _lookupChunkSize) {
-      final chunk = list.sublist(
-        i,
-        (i + _lookupChunkSize).clamp(0, list.length),
-      );
-      final rows = await (_db.select(
-        _db.masterItems,
-      )..where((m) => m.barcode.isIn(chunk))).get();
-      for (final r in rows) {
-        result[r.barcode] = r;
-      }
-    }
-    return result;
   }
 
   static int? parseSizeInches(String description) {
@@ -284,8 +265,34 @@ class PdfImportService {
     String? categoryCode;
     String? categoryName;
     final lines = <ParsedCountLine>[];
+    final productRows = <_Row>[];
+
+    void flushProducts() {
+      if (columns == null || productRows.isEmpty) return;
+      for (final row in _mergeProductRows(productRows, columns)) {
+        final line = _parseProductRow(row, columns, lines.length);
+        if (line == null) continue;
+        lines.add(
+          ParsedCountLine(
+            sheetIndex: line.sheetIndex,
+            sku: line.sku,
+            barcode: line.barcode,
+            description: line.description,
+            categoryCode: categoryCode,
+            categoryName: categoryName,
+            sizeInches: line.sizeInches,
+            unitPriceCents: line.unitPriceCents,
+            expectedQty: line.expectedQty,
+          ),
+        );
+      }
+      productRows.clear();
+    }
 
     for (final row in rows) {
+      if (productRows.isNotEmpty && productRows.last.page != row.page) {
+        flushProducts();
+      }
       final text = row.text;
       documentId ??= _documentIdRe.firstMatch(text)?.group(0);
 
@@ -306,6 +313,7 @@ class PdfImportService {
 
       final header = _Columns.tryParse(row);
       if (header != null) {
+        flushProducts();
         columns = header;
         continue;
       }
@@ -314,27 +322,15 @@ class PdfImportService {
       final numericLeft = columns.priceLeft - _columnTolerance;
       final category = _categoryRe.firstMatch(text);
       if (category != null && row.words.every((w) => w.left < numericLeft)) {
+        flushProducts();
         categoryCode = category.group(1);
         categoryName = category.group(2)!.trim();
         continue;
       }
 
-      final line = _parseProductRow(row, columns, lines.length);
-      if (line == null) continue;
-      lines.add(
-        ParsedCountLine(
-          sheetIndex: line.sheetIndex,
-          sku: line.sku,
-          barcode: line.barcode,
-          description: line.description,
-          categoryCode: categoryCode,
-          categoryName: categoryName,
-          sizeInches: line.sizeInches,
-          unitPriceCents: line.unitPriceCents,
-          expectedQty: line.expectedQty,
-        ),
-      );
+      productRows.add(row);
     }
+    flushProducts();
 
     if (lines.isEmpty) {
       throw const FormatException('No count lines found in the PDF.');
@@ -353,6 +349,41 @@ class PdfImportService {
       ),
       lines,
     );
+  }
+
+  /// Prices/quantities are vertically centered in wrapped cells. Attach the
+  /// surrounding text to its nearest numeric row, not to the previous product.
+  static List<_Row> _mergeProductRows(List<_Row> rows, _Columns cols) {
+    final anchors = [
+      for (final row in rows)
+        if (row.words.any((w) => w.left >= cols.priceLeft - _columnTolerance) &&
+            _priceQtyRe.hasMatch(
+              _join([
+                for (final w in row.words)
+                  if (w.left >= cols.priceLeft - _columnTolerance) w,
+              ]),
+            ))
+          row,
+    ];
+    final merged = {for (final row in anchors) row: _Row(row.page, row.top)};
+    for (final row in rows) {
+      if (!merged.containsKey(row) &&
+          row.words.any((w) => w.left >= cols.priceLeft - _columnTolerance)) {
+        continue;
+      }
+      _Row? nearest;
+      // The ERP's wrapped lines are 8pt apart (up to 3 lines per cell).
+      var distance = 9.0;
+      for (final anchor in anchors) {
+        final delta = (row.top - anchor.top).abs();
+        if (delta <= distance) {
+          nearest = anchor;
+          distance = delta;
+        }
+      }
+      if (nearest != null) merged[nearest]!.words.addAll(row.words);
+    }
+    return merged.values.toList();
   }
 
   static ParsedCountLine? _parseProductRow(
@@ -390,7 +421,7 @@ class PdfImportService {
 
     return ParsedCountLine(
       sheetIndex: sheetIndex,
-      sku: _join(sku),
+      sku: _join(sku).replaceAll(RegExp(r'\s+'), ''),
       barcode: barcode,
       description: description,
       sizeInches: parseSizeInches(description),
@@ -481,7 +512,11 @@ String _join(List<_Word> words) {
   final b = StringBuffer();
   _Word? prev;
   for (final w in words) {
-    if (prev != null && w.left - prev.right > 0.5) b.write(' ');
+    if (prev != null &&
+        ((w.top - prev.top).abs() > PdfImportService._rowTolerance ||
+            w.left - prev.right > 0.5)) {
+      b.write(' ');
+    }
     b.write(w.text);
     prev = w;
   }

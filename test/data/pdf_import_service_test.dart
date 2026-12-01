@@ -197,23 +197,95 @@ void main() {
         [for (final l in r.lines) l.unitPriceCents],
         [41999, 89999, 129900, 58999],
       );
+      expect(
+        [for (final i in items) i.unitPriceCents],
+        [41999, 89999, 129900, 58999],
+      );
     },
   );
 
-  test('only 13-digit EANs are kept as barcodes', () async {
+  test(
+    'retains UPC and EAN lengths without stripping leading zeroes',
+    () async {
+      final pdf = buildSheet([
+        [
+          ...pageHeader('1'),
+          columns,
+          [150, 0, '69010101 TV 19" or more'],
+          product(165, 'A1', '085854220446', '24" TV A', '179,99', '1'),
+          product(180, 'B1', '8594213441092', '24" TV B', '179,99', '2'),
+          product(195, 'C1', '12345678', 'EAN-8', '9,99', '1'),
+          product(210, 'D1', '18594213441099', 'GTIN-14', '9,99', '1'),
+          product(225, 'E1', '12345', 'Invalid barcode', '9,99', '1'),
+          product(240, 'F1', '195950387032', 'Apple Watch', '289,99', '2'),
+        ],
+      ]);
+
+      final r = await PdfImportService(db).importFromBytes(pdf);
+      final items = await db.countLineItemsDao.getLineItems(r.orderId);
+      expect(
+        [for (final i in items) i.barcode],
+        [
+          '085854220446',
+          '8594213441092',
+          '12345678',
+          '18594213441099',
+          null,
+          '195950387032',
+        ],
+      );
+      final scanned = await db.countLineItemsDao.scanBarcode(
+        r.orderId,
+        '0195950387032',
+      );
+      expect(scanned?.sku, 'F1');
+      expect(scanned?.actualQty, 1);
+    },
+  );
+
+  test('imports wrapped Apple Watch descriptions and SKU cells', () async {
     final pdf = buildSheet([
       [
         ...pageHeader('1'),
         columns,
-        [150, 0, '69010101 TV 19" or more'],
-        product(165, 'A1', '085854220446', '24" TV A', '179,99', '1'),
-        product(180, 'B1', '8594213441092', '24" TV B', '179,99', '2'),
+        product(165, 'MJAY4ET/A', '195951217062', 'Ultra 4', '929,99', '2'),
+        [177, 180, 'Series 12 GPS 42mm, Space Grey'],
+        product(181, 'MJE74ET/A', '195951224923', '', '469,99', '1'),
+        [185, 180, 'Sport S/M'],
+        product(201, 'MJEA4ET/A', '195951225326', 'Black Sport', '469,99', '1'),
+        [217, 0, 'VERONA_2_MESH_GLO'],
+        product(221, '', '5904238487037', 'Verona 2 Glow', '129,99', '2'),
+        [225, 0, 'W'],
+        product(
+          241,
+          'VIBE_AI_BLACK',
+          '5904238487402',
+          'Kids Vibe AI',
+          '129,99',
+          '1',
+        ),
+      ],
+      [
+        ...pageHeader('2').take(3),
+        product(50, 'NEXT_PAGE', '753759342869', 'Venu 4', '499,99', '1'),
       ],
     ]);
-
-    final r = await PdfImportService(db).importFromBytes(pdf);
-    final items = await db.countLineItemsDao.getLineItems(r.orderId);
-    expect([for (final i in items) i.barcode], [null, '8594213441092']);
+    final result = await PdfImportService(db).importFromBytes(pdf);
+    expect(result.lines.map((l) => l.sku), [
+      'MJAY4ET/A',
+      'MJE74ET/A',
+      'MJEA4ET/A',
+      'VERONA_2_MESH_GLOW',
+      'VIBE_AI_BLACK',
+      'NEXT_PAGE',
+    ]);
+    expect(
+      result.lines[1].description,
+      'Series 12 GPS 42mm, Space Grey Sport S/M',
+    );
+    expect(result.lines[1].barcode, '195951224923');
+    expect(result.lines[3].barcode, '5904238487037');
+    expect(result.lines.map((l) => l.expectedQty), [2, 1, 1, 2, 1, 1]);
   });
 
   test('throws when the PDF has no count lines', () {

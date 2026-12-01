@@ -3,28 +3,8 @@ import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../camera_scan_gate.dart';
 import '../counting_providers.dart';
-
-/// Tracks when each barcode was last seen so a code held in view is counted
-/// once, while a different code is counted immediately.
-class BarcodeCooldown {
-  BarcodeCooldown({this.duration = const Duration(milliseconds: 1800)});
-
-  final Duration duration;
-  final _lastSeen = <String, DateTime>{};
-
-  /// Returns `true` if [code] should be processed now. Every sighting
-  /// restarts its cooldown, so the code must leave the frame for
-  /// [duration] before it can count again.
-  bool accept(String code, DateTime now) {
-    _lastSeen.removeWhere((_, at) => now.difference(at) >= duration * 4);
-    final last = _lastSeen[code];
-    _lastSeen[code] = now;
-    return last == null || now.difference(last) >= duration;
-  }
-
-  void clear() => _lastSeen.clear();
-}
 
 /// Live camera scanning plus multi-barcode photo capture.
 class CameraScannerPanel extends ConsumerStatefulWidget {
@@ -45,9 +25,8 @@ class CameraScannerPanel extends ConsumerStatefulWidget {
 }
 
 class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
-  final _controller = MobileScannerController();
-  final _cooldown = BarcodeCooldown();
-  bool _waitingForTap = false;
+  final _controller = MobileScannerController(detectionTimeoutMs: 100);
+  final _gate = CameraScanGate();
   bool _capturing = false;
 
   @override
@@ -57,27 +36,28 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
   }
 
   Future<void> _onDetect(BarcodeCapture capture) async {
-    if (_waitingForTap || _capturing) return;
-    final single = ref.read(cameraScanModeProvider) == CameraScanMode.single;
-    final now = DateTime.now();
+    if (_capturing) return;
     final codes = {
       for (final b in capture.barcodes)
         if (b.rawValue?.trim() case final v? when v.isNotEmpty) v,
-    }.where((c) => _cooldown.accept(c, now)).toList();
-
-    for (final code in single ? codes.take(1) : codes) {
-      final found = await widget.onBarcode(code);
-      if (found && single && mounted) {
-        setState(() => _waitingForTap = true);
-        return;
+    };
+    try {
+      await _gate.handle(
+        codes,
+        manual: ref.read(cameraScanModeProvider) == CameraScanMode.manual,
+        minimumDelay: ref.read(cameraScanDelayProvider),
+        onBarcode: widget.onBarcode,
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('Camera scan failed: $e')));
       }
     }
+    if (mounted) setState(() {});
   }
 
-  void _resume() {
-    _cooldown.clear();
-    setState(() => _waitingForTap = false);
-  }
+  void _arm() => setState(_gate.arm);
 
   Future<void> _scanPhoto() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -114,6 +94,8 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final mode = ref.watch(cameraScanModeProvider);
+    final delay = ref.watch(cameraScanDelayProvider);
+    final seconds = delay.inMilliseconds / 1000;
 
     return Card(
       margin: EdgeInsets.zero,
@@ -150,16 +132,16 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
                     ),
                   ),
                 ),
-                if (_waitingForTap)
+                if (mode == CameraScanMode.manual && !_gate.isArmed)
                   Material(
                     color: scheme.scrim.withValues(alpha: 0.45),
                     child: InkWell(
-                      onTap: _resume,
+                      onTap: _arm,
                       child: Center(
                         child: FilledButton.icon(
-                          onPressed: _resume,
+                          onPressed: _arm,
                           icon: const Icon(Icons.qr_code_scanner),
-                          label: const Text('Tap to scan next'),
+                          label: const Text('Tap to scan'),
                         ),
                       ),
                     ),
@@ -180,7 +162,6 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
             padding: const EdgeInsets.all(8),
             child: LayoutBuilder(
               builder: (context, constraints) {
-                // Icon-only segments on narrow phones.
                 final compact = constraints.maxWidth < 400;
                 return Row(
                   children: [
@@ -189,16 +170,16 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
                         showSelectedIcon: false,
                         segments: [
                           ButtonSegment(
-                            value: CameraScanMode.continuous,
+                            value: CameraScanMode.automatic,
                             icon: const Icon(Icons.all_inclusive),
-                            label: compact ? null : const Text('Continuous'),
-                            tooltip: 'Continuous',
+                            label: const Text('Automatic'),
+                            tooltip: 'Scan automatically',
                           ),
                           ButtonSegment(
-                            value: CameraScanMode.single,
+                            value: CameraScanMode.manual,
                             icon: const Icon(Icons.looks_one_outlined),
-                            label: compact ? null : const Text('Single'),
-                            tooltip: 'Single',
+                            label: const Text('Manual'),
+                            tooltip: 'Tap before each valid scan',
                           ),
                         ],
                         selected: {mode},
@@ -206,20 +187,48 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
                           ref
                               .read(cameraScanModeProvider.notifier)
                               .set(s.first);
-                          _resume();
+                          setState(_gate.disarm);
                         },
                       ),
                     ),
                     const SizedBox(width: 8),
-                    FilledButton.tonalIcon(
-                      onPressed: _capturing ? null : _scanPhoto,
-                      icon: const Icon(Icons.photo_camera_outlined),
-                      label: const Text('Scan Photo'),
-                    ),
+                    if (compact)
+                      IconButton.filledTonal(
+                        onPressed: _capturing ? null : _scanPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        tooltip: 'Scan Photo',
+                      )
+                    else
+                      FilledButton.tonalIcon(
+                        onPressed: _capturing ? null : _scanPhoto,
+                        icon: const Icon(Icons.photo_camera_outlined),
+                        label: const Text('Scan Photo'),
+                      ),
                   ],
                 );
               },
             ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                'Minimum scan delay: ${seconds.toStringAsFixed(1)} s',
+                style: theme.textTheme.labelLarge,
+              ),
+            ),
+          ),
+          Slider(
+            value: seconds,
+            min: 0.1,
+            max: 2,
+            divisions: 19,
+            label: '${seconds.toStringAsFixed(1)} s',
+            semanticFormatterCallback: (v) => '${v.toStringAsFixed(1)} seconds',
+            onChanged: (value) => ref
+                .read(cameraScanDelayProvider.notifier)
+                .setMilliseconds((value * 1000).round()),
           ),
         ],
       ),

@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' hide isNotNull;
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,9 +9,36 @@ import 'package:inventory_scanner/core/theme/app_theme.dart';
 import 'package:inventory_scanner/data/database/app_database.dart';
 import 'package:inventory_scanner/data/providers.dart';
 import 'package:inventory_scanner/features/counting/counting_screen.dart';
+import 'package:inventory_scanner/features/counting/counting_providers.dart';
 import 'package:inventory_scanner/features/counting/scan_feedback.dart';
+import 'package:inventory_scanner/features/counting/widgets/camera_scanner_panel.dart';
 import 'package:inventory_scanner/features/counting/widgets/count_item_card.dart';
 import 'package:inventory_scanner/features/counting/widgets/photo_scan_sheet.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+class _FakeScannerPlatform extends MobileScannerPlatform {
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => const Stream.empty();
+  @override
+  Stream<TorchState> get torchStateStream => const Stream.empty();
+  @override
+  Stream<double> get zoomScaleStateStream => const Stream.empty();
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions options) async =>
+      const MobileScannerViewAttributes(
+        cameraDirection: CameraFacing.back,
+        currentTorchMode: TorchState.off,
+        size: Size(640, 480),
+      );
+  @override
+  Widget buildCameraView() => const SizedBox();
+  @override
+  Future<void> updateScanWindow(Rect? window) async {}
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+}
 
 class _FakeFeedback implements ScanFeedback {
   final calls = <String>[];
@@ -255,4 +282,74 @@ void main() {
     await tester.pumpAndSettle();
     expect(result, {'4006381333931': 2});
   });
+
+  testWidgets(
+    'camera manual mode requires a tap and delay slider updates its full range',
+    (tester) async {
+      final original = MobileScannerPlatform.instance;
+      MobileScannerPlatform.instance = _FakeScannerPlatform();
+      addTearDown(() => MobileScannerPlatform.instance = original);
+      tester.view.physicalSize = const Size(320, 720);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      var validScans = 0;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: AppTheme.light(),
+            home: Scaffold(
+              body: CameraScannerPanel(
+                onBarcode: (_) async {
+                  validScans++;
+                  return true;
+                },
+                onPhotoBarcodes: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      await tester.tap(find.text('Manual'));
+      await tester.pumpAndSettle();
+      const capture = BarcodeCapture(
+        barcodes: [Barcode(rawValue: '4006381333931')],
+      );
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        capture,
+      );
+      await tester.pumpAndSettle();
+      expect(validScans, 0);
+      await tester.tap(find.text('Tap to scan'));
+      await tester.pumpAndSettle();
+      tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
+        capture,
+      );
+      await tester.pumpAndSettle();
+      expect(validScans, 1);
+      expect(find.text('Tap to scan'), findsOneWidget);
+
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(0.1);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(cameraScanDelayProvider),
+        const Duration(milliseconds: 100),
+      );
+      expect(find.text('Minimum scan delay: 0.1 s'), findsOneWidget);
+      tester.widget<Slider>(find.byType(Slider)).onChanged!(2);
+      await tester.pumpAndSettle();
+      expect(
+        container.read(cameraScanDelayProvider),
+        const Duration(seconds: 2),
+      );
+      expect(find.text('Minimum scan delay: 2.0 s'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
 }

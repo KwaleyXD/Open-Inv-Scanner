@@ -947,6 +947,17 @@ class $CountLineItemsTable extends CountLineItems
     type: DriftSqlType.int,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _unitPriceCentsMeta = const VerificationMeta(
+    'unitPriceCents',
+  );
+  @override
+  late final GeneratedColumn<int> unitPriceCents = GeneratedColumn<int>(
+    'unit_price_cents',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _actualQtyMeta = const VerificationMeta(
     'actualQty',
   );
@@ -983,6 +994,7 @@ class $CountLineItemsTable extends CountLineItems
     categoryName,
     sizeInches,
     expectedQty,
+    unitPriceCents,
     actualQty,
     lastScannedAt,
   ];
@@ -1077,6 +1089,15 @@ class $CountLineItemsTable extends CountLineItems
     } else if (isInserting) {
       context.missing(_expectedQtyMeta);
     }
+    if (data.containsKey('unit_price_cents')) {
+      context.handle(
+        _unitPriceCentsMeta,
+        unitPriceCents.isAcceptableOrUnknown(
+          data['unit_price_cents']!,
+          _unitPriceCentsMeta,
+        ),
+      );
+    }
     if (data.containsKey('actual_qty')) {
       context.handle(
         _actualQtyMeta,
@@ -1141,6 +1162,10 @@ class $CountLineItemsTable extends CountLineItems
         DriftSqlType.int,
         data['${effectivePrefix}expected_qty'],
       )!,
+      unitPriceCents: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}unit_price_cents'],
+      ),
       actualQty: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}actual_qty'],
@@ -1169,6 +1194,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
   final String? categoryName;
   final int? sizeInches;
   final int expectedQty;
+  final int? unitPriceCents;
   final int actualQty;
   final DateTime? lastScannedAt;
   const CountLineItem({
@@ -1182,6 +1208,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
     this.categoryName,
     this.sizeInches,
     required this.expectedQty,
+    this.unitPriceCents,
     required this.actualQty,
     this.lastScannedAt,
   });
@@ -1206,6 +1233,9 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
       map['size_inches'] = Variable<int>(sizeInches);
     }
     map['expected_qty'] = Variable<int>(expectedQty);
+    if (!nullToAbsent || unitPriceCents != null) {
+      map['unit_price_cents'] = Variable<int>(unitPriceCents);
+    }
     map['actual_qty'] = Variable<int>(actualQty);
     if (!nullToAbsent || lastScannedAt != null) {
       map['last_scanned_at'] = Variable<DateTime>(lastScannedAt);
@@ -1233,6 +1263,9 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
           ? const Value.absent()
           : Value(sizeInches),
       expectedQty: Value(expectedQty),
+      unitPriceCents: unitPriceCents == null && nullToAbsent
+          ? const Value.absent()
+          : Value(unitPriceCents),
       actualQty: Value(actualQty),
       lastScannedAt: lastScannedAt == null && nullToAbsent
           ? const Value.absent()
@@ -1256,6 +1289,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
       categoryName: serializer.fromJson<String?>(json['categoryName']),
       sizeInches: serializer.fromJson<int?>(json['sizeInches']),
       expectedQty: serializer.fromJson<int>(json['expectedQty']),
+      unitPriceCents: serializer.fromJson<int?>(json['unitPriceCents']),
       actualQty: serializer.fromJson<int>(json['actualQty']),
       lastScannedAt: serializer.fromJson<DateTime?>(json['lastScannedAt']),
     );
@@ -1274,6 +1308,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
       'categoryName': serializer.toJson<String?>(categoryName),
       'sizeInches': serializer.toJson<int?>(sizeInches),
       'expectedQty': serializer.toJson<int>(expectedQty),
+      'unitPriceCents': serializer.toJson<int?>(unitPriceCents),
       'actualQty': serializer.toJson<int>(actualQty),
       'lastScannedAt': serializer.toJson<DateTime?>(lastScannedAt),
     };
@@ -1290,6 +1325,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
     Value<String?> categoryName = const Value.absent(),
     Value<int?> sizeInches = const Value.absent(),
     int? expectedQty,
+    Value<int?> unitPriceCents = const Value.absent(),
     int? actualQty,
     Value<DateTime?> lastScannedAt = const Value.absent(),
   }) => CountLineItem(
@@ -1303,6 +1339,9 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
     categoryName: categoryName.present ? categoryName.value : this.categoryName,
     sizeInches: sizeInches.present ? sizeInches.value : this.sizeInches,
     expectedQty: expectedQty ?? this.expectedQty,
+    unitPriceCents: unitPriceCents.present
+        ? unitPriceCents.value
+        : this.unitPriceCents,
     actualQty: actualQty ?? this.actualQty,
     lastScannedAt: lastScannedAt.present
         ? lastScannedAt.value
@@ -1332,6 +1371,9 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
       expectedQty: data.expectedQty.present
           ? data.expectedQty.value
           : this.expectedQty,
+      unitPriceCents: data.unitPriceCents.present
+          ? data.unitPriceCents.value
+          : this.unitPriceCents,
       actualQty: data.actualQty.present ? data.actualQty.value : this.actualQty,
       lastScannedAt: data.lastScannedAt.present
           ? data.lastScannedAt.value
@@ -1352,6 +1394,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
           ..write('categoryName: $categoryName, ')
           ..write('sizeInches: $sizeInches, ')
           ..write('expectedQty: $expectedQty, ')
+          ..write('unitPriceCents: $unitPriceCents, ')
           ..write('actualQty: $actualQty, ')
           ..write('lastScannedAt: $lastScannedAt')
           ..write(')'))
@@ -1370,6 +1413,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
     categoryName,
     sizeInches,
     expectedQty,
+    unitPriceCents,
     actualQty,
     lastScannedAt,
   );
@@ -1387,6 +1431,7 @@ class CountLineItem extends DataClass implements Insertable<CountLineItem> {
           other.categoryName == this.categoryName &&
           other.sizeInches == this.sizeInches &&
           other.expectedQty == this.expectedQty &&
+          other.unitPriceCents == this.unitPriceCents &&
           other.actualQty == this.actualQty &&
           other.lastScannedAt == this.lastScannedAt);
 }
@@ -1402,6 +1447,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
   final Value<String?> categoryName;
   final Value<int?> sizeInches;
   final Value<int> expectedQty;
+  final Value<int?> unitPriceCents;
   final Value<int> actualQty;
   final Value<DateTime?> lastScannedAt;
   const CountLineItemsCompanion({
@@ -1415,6 +1461,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
     this.categoryName = const Value.absent(),
     this.sizeInches = const Value.absent(),
     this.expectedQty = const Value.absent(),
+    this.unitPriceCents = const Value.absent(),
     this.actualQty = const Value.absent(),
     this.lastScannedAt = const Value.absent(),
   });
@@ -1429,6 +1476,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
     this.categoryName = const Value.absent(),
     this.sizeInches = const Value.absent(),
     required int expectedQty,
+    this.unitPriceCents = const Value.absent(),
     this.actualQty = const Value.absent(),
     this.lastScannedAt = const Value.absent(),
   }) : orderId = Value(orderId),
@@ -1447,6 +1495,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
     Expression<String>? categoryName,
     Expression<int>? sizeInches,
     Expression<int>? expectedQty,
+    Expression<int>? unitPriceCents,
     Expression<int>? actualQty,
     Expression<DateTime>? lastScannedAt,
   }) {
@@ -1461,6 +1510,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
       if (categoryName != null) 'category_name': categoryName,
       if (sizeInches != null) 'size_inches': sizeInches,
       if (expectedQty != null) 'expected_qty': expectedQty,
+      if (unitPriceCents != null) 'unit_price_cents': unitPriceCents,
       if (actualQty != null) 'actual_qty': actualQty,
       if (lastScannedAt != null) 'last_scanned_at': lastScannedAt,
     });
@@ -1477,6 +1527,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
     Value<String?>? categoryName,
     Value<int?>? sizeInches,
     Value<int>? expectedQty,
+    Value<int?>? unitPriceCents,
     Value<int>? actualQty,
     Value<DateTime?>? lastScannedAt,
   }) {
@@ -1491,6 +1542,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
       categoryName: categoryName ?? this.categoryName,
       sizeInches: sizeInches ?? this.sizeInches,
       expectedQty: expectedQty ?? this.expectedQty,
+      unitPriceCents: unitPriceCents ?? this.unitPriceCents,
       actualQty: actualQty ?? this.actualQty,
       lastScannedAt: lastScannedAt ?? this.lastScannedAt,
     );
@@ -1529,6 +1581,9 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
     if (expectedQty.present) {
       map['expected_qty'] = Variable<int>(expectedQty.value);
     }
+    if (unitPriceCents.present) {
+      map['unit_price_cents'] = Variable<int>(unitPriceCents.value);
+    }
     if (actualQty.present) {
       map['actual_qty'] = Variable<int>(actualQty.value);
     }
@@ -1551,6 +1606,7 @@ class CountLineItemsCompanion extends UpdateCompanion<CountLineItem> {
           ..write('categoryName: $categoryName, ')
           ..write('sizeInches: $sizeInches, ')
           ..write('expectedQty: $expectedQty, ')
+          ..write('unitPriceCents: $unitPriceCents, ')
           ..write('actualQty: $actualQty, ')
           ..write('lastScannedAt: $lastScannedAt')
           ..write(')'))
@@ -2147,6 +2203,7 @@ typedef $$CountLineItemsTableCreateCompanionBuilder =
       Value<String?> categoryName,
       Value<int?> sizeInches,
       required int expectedQty,
+      Value<int?> unitPriceCents,
       Value<int> actualQty,
       Value<DateTime?> lastScannedAt,
     });
@@ -2162,6 +2219,7 @@ typedef $$CountLineItemsTableUpdateCompanionBuilder =
       Value<String?> categoryName,
       Value<int?> sizeInches,
       Value<int> expectedQty,
+      Value<int?> unitPriceCents,
       Value<int> actualQty,
       Value<DateTime?> lastScannedAt,
     });
@@ -2243,6 +2301,11 @@ class $$CountLineItemsTableFilterComposer
 
   ColumnFilters<int> get expectedQty => $composableBuilder(
     column: $table.expectedQty,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get unitPriceCents => $composableBuilder(
+    column: $table.unitPriceCents,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -2334,6 +2397,11 @@ class $$CountLineItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<int> get unitPriceCents => $composableBuilder(
+    column: $table.unitPriceCents,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<int> get actualQty => $composableBuilder(
     column: $table.actualQty,
     builder: (column) => ColumnOrderings(column),
@@ -2416,6 +2484,11 @@ class $$CountLineItemsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<int> get unitPriceCents => $composableBuilder(
+    column: $table.unitPriceCents,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<int> get actualQty =>
       $composableBuilder(column: $table.actualQty, builder: (column) => column);
 
@@ -2488,6 +2561,7 @@ class $$CountLineItemsTableTableManager
                 Value<String?> categoryName = const Value.absent(),
                 Value<int?> sizeInches = const Value.absent(),
                 Value<int> expectedQty = const Value.absent(),
+                Value<int?> unitPriceCents = const Value.absent(),
                 Value<int> actualQty = const Value.absent(),
                 Value<DateTime?> lastScannedAt = const Value.absent(),
               }) => CountLineItemsCompanion(
@@ -2501,6 +2575,7 @@ class $$CountLineItemsTableTableManager
                 categoryName: categoryName,
                 sizeInches: sizeInches,
                 expectedQty: expectedQty,
+                unitPriceCents: unitPriceCents,
                 actualQty: actualQty,
                 lastScannedAt: lastScannedAt,
               ),
@@ -2516,6 +2591,7 @@ class $$CountLineItemsTableTableManager
                 Value<String?> categoryName = const Value.absent(),
                 Value<int?> sizeInches = const Value.absent(),
                 required int expectedQty,
+                Value<int?> unitPriceCents = const Value.absent(),
                 Value<int> actualQty = const Value.absent(),
                 Value<DateTime?> lastScannedAt = const Value.absent(),
               }) => CountLineItemsCompanion.insert(
@@ -2529,6 +2605,7 @@ class $$CountLineItemsTableTableManager
                 categoryName: categoryName,
                 sizeInches: sizeInches,
                 expectedQty: expectedQty,
+                unitPriceCents: unitPriceCents,
                 actualQty: actualQty,
                 lastScannedAt: lastScannedAt,
               ),

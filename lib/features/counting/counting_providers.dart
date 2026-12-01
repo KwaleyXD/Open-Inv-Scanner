@@ -21,11 +21,11 @@ class ScanModeNotifier extends Notifier<ScanMode> {
 }
 
 enum CameraScanMode {
-  /// Camera keeps running; each barcode has a short cooldown.
-  continuous,
+  /// Camera keeps running with duplicate protection and a minimum interval.
+  automatic,
 
-  /// Scanning pauses after one match until the user taps.
-  single,
+  /// Each valid scan, including the first, must be armed with a tap.
+  manual,
 }
 
 final cameraScanModeProvider =
@@ -35,9 +35,26 @@ final cameraScanModeProvider =
 
 class CameraScanModeNotifier extends Notifier<CameraScanMode> {
   @override
-  CameraScanMode build() => CameraScanMode.continuous;
+  CameraScanMode build() => CameraScanMode.automatic;
 
   void set(CameraScanMode mode) => state = mode;
+}
+
+final cameraScanDelayProvider =
+    NotifierProvider<CameraScanDelayNotifier, Duration>(
+      CameraScanDelayNotifier.new,
+    );
+
+class CameraScanDelayNotifier extends Notifier<Duration> {
+  @override
+  Duration build() => const Duration(milliseconds: 1800);
+
+  void setMilliseconds(int value) {
+    if (value < 100 || value > 2000) {
+      throw RangeError.range(value, 100, 2000, 'value');
+    }
+    state = Duration(milliseconds: value);
+  }
 }
 
 /// Search, filter and sort state of the counting screen, per order.

@@ -8,99 +8,144 @@ import 'package:inventory_scanner/data/services/csv_export_service.dart';
 
 void main() {
   late AppDatabase db;
+  late int orderId;
 
-  setUp(() => db = AppDatabase(NativeDatabase.memory()));
+  setUp(() async {
+    db = AppDatabase(NativeDatabase.memory());
+    orderId = await db
+        .into(db.countOrders)
+        .insert(
+          CountOrdersCompanion.insert(
+            title: 'INV/42',
+            countDate: '2026-01-08T09:30',
+            location: 'MYYGISAAL - KEYBOARDS',
+            counterName: 'INNO',
+          ),
+        );
+  });
   tearDown(() => db.close());
 
-  Future<int> addOrder(String title) => db
-      .into(db.countOrders)
-      .insert(
-        CountOrdersCompanion.insert(
-          title: title,
-          countDate: '2026-01-08T09:30',
-          location: 'L',
-          counterName: 'C',
-        ),
-      );
-
   Future<void> addLine(
-    int orderId,
     int sheet, {
-    required int expected,
+    String? barcode = '8887910072448',
+    String description = 'PDF description',
+    int? price = 9999,
     int actual = 0,
-    String skuPrefix = 'SKU',
-    String description = 'D',
-    String? barcode,
   }) => db
       .into(db.countLineItems)
       .insert(
         CountLineItemsCompanion.insert(
           orderId: orderId,
           sheetIndex: sheet,
-          sku: '$skuPrefix$sheet',
+          sku: 'SKU$sheet',
           description: description,
           barcode: Value(barcode),
-          categoryName: const Value('TV 55" or more'),
-          sizeInches: const Value(55),
-          expectedQty: expected,
+          unitPriceCents: Value(price),
+          expectedQty: 7,
           actualQty: Value(actual),
         ),
       );
 
-  test('reconciled CSV quotes fields and computes difference', () async {
-    final id = await addOrder('INV1');
-    await addLine(id, 2, expected: 2, actual: 3, description: '55" TV, black');
-    await addLine(id, 1, expected: 4, barcode: '4006381333931');
+  Future<String> export() async {
+    final bytes = await CsvExportService(db).buildInventoryCsvBytes(orderId);
+    expect(bytes.take(3), [0xEF, 0xBB, 0xBF]);
+    return utf8.decode(bytes.sublist(3));
+  }
 
-    final csv = CsvExportService.buildReconciledCsv(
-      await db.countLineItemsDao.getLineItems(id),
-    );
-    expect(csv.split('\r\n'), [
-      'SKU,EAN,Description,Category,SizeInches,Expected,Actual,Difference',
-      'SKU1,4006381333931,D,"TV 55"" or more",55,4,0,-4',
-      'SKU2,,"55"" TV, black","TV 55"" or more",55,2,3,1',
+  test('matches inventory CSV columns, catalog values and cents', () async {
+    await db
+        .into(db.masterItems)
+        .insert(
+          MasterItemsCompanion.insert(
+            barcode: '8887910072448',
+            productName: 'BlackWidow V4 X SWE (Green Switch)',
+            uom: 'TK',
+            sellingPriceCents: 14999,
+          ),
+        );
+    await addLine(2, barcode: '195950387032', actual: 2);
+    await addLine(1, actual: 1);
+    await addLine(3, barcode: '0001234567890', description: '55" TV, õ');
+
+    expect((await export()).split('\r\n'), [
+      'Barcode,ProductName,Inspector,Location,Quantity,UoM,SellingPrice',
+      '8887910072448,BlackWidow V4 X SWE (Green Switch),INNO,MYYGISAAL - KEYBOARDS,1.0,TK,14999.0',
+      '195950387032,PDF description,INNO,MYYGISAAL - KEYBOARDS,2.0,TK,9999.0',
+      '0001234567890,"55"" TV, õ",INNO,MYYGISAAL - KEYBOARDS,0.0,TK,9999.0',
       '',
     ]);
   });
 
-  test('CSV bytes include a UTF-8 BOM', () async {
-    final id = await addOrder('INV1');
-    await addLine(id, 1, expected: 1, description: 'Teler: õ');
+  test(
+    'UPC catalog match keeps original EAN spelling and catalog unit',
+    () async {
+      await db
+          .into(db.masterItems)
+          .insert(
+            MasterItemsCompanion.insert(
+              barcode: '195950387032',
+              productName: 'Watch',
+              uom: 'PCS',
+              sellingPriceCents: 28999,
+            ),
+          );
+      await addLine(1, barcode: '0195950387032', price: null);
+      expect(
+        await export(),
+        contains(
+          '0195950387032,Watch,INNO,MYYGISAAL - KEYBOARDS,0.0,PCS,28999.0\r\n',
+        ),
+      );
+    },
+  );
 
-    final bytes = await CsvExportService(db).buildReconciledCsvBytes(id);
-
-    expect(bytes.take(3), [0xEF, 0xBB, 0xBF]);
-    expect(utf8.decode(bytes.sublist(3)), contains('Teler: õ'));
-  });
-
-  test('text fields beginning with spreadsheet formulas are escaped', () {
-    final item = CountLineItem(
-      id: 1,
-      orderId: 1,
-      sheetIndex: 1,
-      barcode: null,
-      sku: '=2+2',
-      description: '+SUM(A1:A2)',
-      categoryName: '@category',
-      categoryCode: null,
-      sizeInches: null,
-      expectedQty: 1,
-      actualQty: 1,
-      lastScannedAt: null,
+  test('quotes metadata and protects formula-like text fields', () async {
+    await (db.update(db.countOrders)..where((o) => o.id.equals(orderId))).write(
+      const CountOrdersCompanion(
+        counterName: Value('@counter'),
+        location: Value('Tallinn,\nJärve'),
+      ),
     );
-
+    await addLine(1, description: '+SUM(A1:A2)');
     expect(
-      CsvExportService.buildReconciledCsv([item]),
-      contains("'=2+2,,'+SUM(A1:A2),'@category,,1,1,0\r\n"),
+      await export(),
+      contains(
+        '8887910072448,\'+SUM(A1:A2),\'@counter,"Tallinn,\nJärve",0.0,TK,9999.0',
+      ),
     );
   });
+
+  test(
+    'missing barcode or price fails rather than exporting invented data',
+    () async {
+      await addLine(1, barcode: null);
+      await expectLater(
+        export(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Missing barcodes for: SKU1'),
+          ),
+        ),
+      );
+      await db.delete(db.countLineItems).go();
+      await addLine(2, price: null);
+      await expectLater(
+        export(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('Missing selling prices for: SKU2'),
+          ),
+        ),
+      );
+    },
+  );
 
   test('file name replaces characters unsafe for a path', () async {
-    final id = await addOrder('INV/42');
-    final order = await (db.select(
-      db.countOrders,
-    )..where((order) => order.id.equals(id))).getSingle();
-
+    final order = await db.select(db.countOrders).getSingle();
     expect(CsvExportService.fileNameFor(order), 'INV_42_2026-01-08T09_30.csv');
   });
 }

@@ -176,4 +176,123 @@ void main() {
     final bySku = {for (final l in updated) l.sku: l.actualQty};
     expect(bySku, {'E': 5, 'D': 10});
   });
+
+  test('UPC and zero-prefixed EAN scans match in both directions', () async {
+    await db.batch(
+      (b) => b.insertAll(db.countLineItems, [
+        item(5, 'Watch', barcode: '195950387032'),
+        item(6, 'Other watch', barcode: '0195951224923'),
+      ]),
+    );
+    expect((await dao.scanBarcode(orderId, ' 0195950387032 '))?.sku, 'Watch');
+    expect(
+      (await dao.scanBarcode(orderId, '195951224923'))?.sku,
+      'Other watch',
+    );
+    final matches = await dao.findLinesByBarcodes(orderId, [
+      '0195950387032',
+      '195951224923',
+      '00195950387032',
+    ]);
+    expect(matches.keys, ['0195950387032', '195951224923']);
+    final scanned = await dao.scanBarcodes(orderId, {'0195950387032': 2});
+    expect(scanned.single.actualQty, 3);
+    expect(await dao.scanBarcode(orderId, '00195950387032'), isNull);
+  });
+
+  test('catalog barcode aliases prefer an exact match', () async {
+    await db.batch(
+      (b) => b.insertAll(db.masterItems, [
+        MasterItemsCompanion.insert(
+          barcode: '195950387032',
+          productName: 'UPC',
+          uom: 'TK',
+          sellingPriceCents: 100,
+        ),
+        MasterItemsCompanion.insert(
+          barcode: '0195950387032',
+          productName: 'EAN',
+          uom: 'TK',
+          sellingPriceCents: 200,
+        ),
+      ]),
+    );
+    final found = await db.findMasterItemsByBarcodes([
+      '195950387032',
+      '0195950387032',
+    ]);
+    expect(found['195950387032']?.productName, 'UPC');
+    expect(found['0195950387032']?.productName, 'EAN');
+  });
+
+  test(
+    'product codes count only lines without a barcode in every scan path',
+    () async {
+      await db.batch(
+        (b) => b.insertAll(db.countLineItems, [
+          item(5, 'GAMING/ABC-123', expected: 1),
+          item(6, 'GAMING/ABC-123', expected: 2),
+          item(7, 'EMPTY_EAN', barcode: ''),
+          item(8, 'HAS_EAN', barcode: '4006381333931'),
+          item(9, '600123'),
+        ]),
+      );
+      final first = await dao.scanBarcode(orderId, ' GAMING/ABC-123 ');
+      expect(first?.sheetIndex, 5);
+      final second = await dao.scanBarcode(orderId, 'GAMING/ABC-123');
+      expect(second?.sheetIndex, 6);
+      expect(await dao.scanBarcode(orderId, 'HAS_EAN'), isNull);
+      expect((await dao.scanBarcode(orderId, 'EMPTY_EAN'))?.sku, 'EMPTY_EAN');
+      // A real barcode wins over a different item's product code.
+      expect((await dao.scanBarcode(orderId, '600123'))?.sku, 'D');
+      final photoMatches = await dao.findLinesByBarcodes(orderId, [
+        'GAMING/ABC-123',
+        'EMPTY_EAN',
+        'HAS_EAN',
+        '600123',
+      ]);
+      expect(photoMatches.keys, ['GAMING/ABC-123', 'EMPTY_EAN', '600123']);
+      expect(photoMatches['600123']?.sku, 'D');
+      final batch = await dao.scanBarcodes(orderId, {'GAMING/ABC-123': 2});
+      expect({for (final l in batch) l.sheetIndex: l.actualQty}, {6: 2, 5: 2});
+    },
+  );
+
+  test('v1 upgrade preserves existing quantities and order details', () async {
+    await db.close();
+    db = AppDatabase(
+      NativeDatabase.memory(
+        setup: (raw) {
+          raw.execute('''
+        CREATE TABLE count_orders (
+          id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
+          count_date TEXT NOT NULL, location TEXT NOT NULL,
+          counter_name TEXT NOT NULL, is_completed INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now'))
+        );
+        CREATE TABLE count_line_items (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          order_id INTEGER NOT NULL REFERENCES count_orders(id) ON DELETE CASCADE,
+          sheet_index INTEGER NOT NULL, barcode TEXT, sku TEXT NOT NULL,
+          description TEXT NOT NULL, category_code TEXT, category_name TEXT,
+          size_inches INTEGER, expected_qty INTEGER NOT NULL,
+          actual_qty INTEGER NOT NULL DEFAULT 0, last_scanned_at INTEGER
+        );
+        INSERT INTO count_orders (id,title,count_date,location,counter_name)
+          VALUES (1,'Saved','2026-12-01','Shop','Counter');
+        INSERT INTO count_line_items
+          (order_id,sheet_index,barcode,sku,description,expected_qty,actual_qty)
+          VALUES (1,0,'195950387032','Watch','Apple Watch',2,1);
+        PRAGMA user_version = 1;
+      ''');
+        },
+      ),
+    );
+    final line = (await db.countLineItemsDao.getLineItems(1)).single;
+    expect(line.actualQty, 1);
+    expect(line.unitPriceCents, isNull);
+    expect((await db.select(db.countOrders).getSingle()).title, 'Saved');
+    await db.countLineItemsDao.scanBarcode(1, '0195950387032');
+    expect((await db.countLineItemsDao.getLineItems(1)).single.actualQty, 2);
+  });
 }

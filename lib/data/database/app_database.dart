@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../../core/utils/barcode.dart';
 import 'tables.dart';
 
 export 'tables.dart';
@@ -156,15 +157,19 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
 
   /// Adds one unit to the line with [barcode], or returns `null` if the
   /// order has no such line. When a barcode appears on several lines, the
-  /// first one (in sheet order) that is not yet full is counted.
+  /// first one (in sheet order) that is not yet full is counted. Lines without
+  /// a barcode can be scanned by their exact product code (SKU).
   Future<CountLineItem?> scanBarcode(int orderId, String barcode) {
     return transaction(() async {
       final t = countLineItems;
+      final code = barcode.trim();
       final line =
           await (select(t)
                 ..where((t) => t.orderId.equals(orderId))
-                ..where((t) => t.barcode.equals(barcode.trim()))
+                ..where((t) => _scanCodeCondition(t, [code]))
                 ..orderBy([
+                  (t) =>
+                      OrderingTerm.desc(t.barcode.isIn(barcodeVariants(code))),
                   (t) => OrderingTerm.desc(
                     t.actualQty.isSmallerThan(t.expectedQty),
                   ),
@@ -178,6 +183,13 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
       return (select(t)..where((t) => t.id.equals(line.id))).getSingle();
     });
   }
+
+  Expression<bool> _scanCodeCondition(
+    $CountLineItemsTable t,
+    Iterable<String> codes,
+  ) =>
+      t.barcode.isIn(codes.expand(barcodeVariants).toSet()) |
+      ((t.barcode.isNull() | t.barcode.equals('')) & t.sku.isIn(codes));
 
   /// Applies several scans in one transaction, e.g. from a photo.
   /// [counts] maps barcode to the number of units seen. Unknown barcodes
@@ -208,15 +220,26 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
     if (codes.isEmpty) return {};
     final rows =
         await (select(countLineItems)
-              ..where((t) => t.orderId.equals(orderId) & t.barcode.isIn(codes))
+              ..where(
+                (t) => t.orderId.equals(orderId) & _scanCodeCondition(t, codes),
+              )
               ..orderBy([
                 (t) => OrderingTerm.asc(t.sheetIndex),
                 (t) => OrderingTerm.asc(t.id),
               ]))
             .get();
     final result = <String, CountLineItem>{};
-    for (final row in rows) {
-      result.putIfAbsent(row.barcode!, () => row);
+    for (final code in codes) {
+      final variants = barcodeVariants(code);
+      final match =
+          rows.where((r) => variants.contains(r.barcode)).firstOrNull ??
+          rows
+              .where(
+                (r) =>
+                    (r.barcode == null || r.barcode!.isEmpty) && r.sku == code,
+              )
+              .firstOrNull;
+      if (match != null) result[code] = match;
     }
     return result;
   }
@@ -459,14 +482,41 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor]) : super(executor ?? _openConnection());
 
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onUpgrade: (m, from, to) async {
+      if (from < 2) {
+        await m.addColumn(countLineItems, countLineItems.unitPriceCents);
+      }
+    },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
     },
   );
+
+  /// Keyed by the requested barcode, retaining UPC/EAN spelling in the sheet.
+  Future<Map<String, MasterItem>> findMasterItemsByBarcodes(
+    Iterable<String> barcodes,
+  ) async {
+    final codes = barcodes.toSet();
+    final variants = codes.expand(barcodeVariants).toSet().toList();
+    final found = <String, MasterItem>{};
+    for (var i = 0; i < variants.length; i += 500) {
+      final chunk = variants.sublist(i, (i + 500).clamp(0, variants.length));
+      final rows = await (select(
+        masterItems,
+      )..where((m) => m.barcode.isIn(chunk))).get();
+      for (final row in rows) {
+        found[row.barcode] = row;
+      }
+    }
+    return {
+      for (final code in codes)
+        code: ?barcodeVariants(code).map((v) => found[v]).nonNulls.firstOrNull,
+    };
+  }
 
   static QueryExecutor _openConnection() {
     return LazyDatabase(() async {

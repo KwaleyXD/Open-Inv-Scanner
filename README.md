@@ -3,7 +3,7 @@
 Inventory Scanner is a Flutter app for counting stock against imported
 inventory sheets. It imports a product catalog and text-based PDF count sheets,
 records counts using a camera, a keyboard-wedge scanner, or manual entry, and
-exports a reconciliation CSV.
+exports an inventory-system CSV.
 
 Counts are stored in a local SQLite database. The app does not implement
 accounts, server synchronization, or cloud backup.
@@ -116,11 +116,17 @@ an APK or publishing it to an app store.
 
 Select **Camera** and allow camera access:
 
-- **Continuous** processes barcodes as they are detected. A barcode must be
+- **Automatic** processes codes as they are detected. A code must be
   absent for at least 1.8 seconds after its last sighting before it can count
-  again; a different barcode can be processed immediately.
-- **Single** pauses after a successful match. Select **Tap to scan next** to
-  resume.
+  again, preventing a label held in view from counting repeatedly.
+- **Manual** requires **Tap to scan** before every successful scan, including
+  the first. Unknown codes leave it armed so you can aim at the correct label.
+  A deliberate tap allows the same label to be scanned again.
+- **Minimum scan delay** sets the interval between successful live-camera
+  scans, across all products, from **0.1 to 2.0 seconds** in 0.1-second steps.
+  The default is 1.8 seconds. Unknown codes do not start this interval.
+  This delay applies in both modes, in addition to Automatic's leave-frame
+  protection. Mode and delay are kept for the current app session.
 - **Torch** toggles the device's flashlight where supported.
 - **Scan Photo** opens the camera app, analyzes the captured image, and lets
   you review detected matches and their quantities before adding them. Unknown
@@ -129,6 +135,12 @@ Select **Camera** and allow camera access:
 A recognized barcode adds one unit. An unknown camera code is reported without
 changing quantities. Sound and haptic feedback depend on device support; audio
 is best-effort.
+
+For an item without an EAN/UPC barcode, scanning its exact product code (SKU)
+also adds one unit. This fallback works with the live camera, HID scanners,
+and photo confirmation, but only for lines with an empty/missing barcode;
+existing barcodes take priority. Product codes are case-sensitive and retain
+punctuation. Scanning by SKU does not create an EAN/UPC for CSV export.
 
 ### Bluetooth or USB scanner
 
@@ -157,7 +169,8 @@ ordinary typing.
 - Cards use green for matched quantities, rose for over-counts, and the neutral
   surface for other quantities.
 
-When multiple lines have the same barcode, each scan increments the first line
+When multiple lines have the same barcode (or the same SKU without a barcode),
+each scan increments the first line
 in sheet order that is below its expected quantity. Once none are below
 expected, further scans increment the first matching line in sheet order.
 
@@ -200,12 +213,24 @@ The PDF importer is designed for the text-based Estonian-style
 locates the `EAN`, `Kirjeldus`, and `Ühiku` or `hind` column headings and uses
 the extracted text positions to interpret rows. There is no OCR.
 
-Only 13-digit EAN values are retained as barcodes; a line without one can
-still be counted manually. Where available, the importer extracts the
-document ID, location, printed date, counter, categories, and size information.
-It matches EANs against the master catalog present at import time to fill
+Numeric EAN-8, UPC-A (12 digits), EAN-13, and GTIN-14 values are retained as
+barcode text, including leading zeroes. A line without one can still be counted
+manually, but cannot be exported until its barcode is available. UPC-A and its
+zero-prefixed EAN-13 representation match the same product during catalog lookup,
+live/HID scanning, and photo confirmation; other leading zeroes are not removed.
+Wrapped SKU and description cells are joined around their price/quantity row.
+Where available, the importer extracts the document ID, location, printed date,
+counter, categories, size information, and unit price.
+
+It matches barcodes against the master catalog present at import time to fill
 missing descriptions and derive sizes. Importing master data later does not
-retroactively update already imported lines.
+retroactively update displayed lines; CSV export uses the current catalog.
+
+Sheets imported by older app versions must be reimported to recover previously
+discarded UPC barcodes, wrapped rows, and PDF prices. Updating the app preserves
+existing orders and quantities, but cannot reconstruct those missing fields.
+Keep an existing count until its quantities have been transferred or verified
+against the newly imported sheet.
 
 **Replace is destructive.** The importer detects a document ID such as
 `INV12345` in the PDF text or filename. Replace deletes every saved count whose
@@ -214,22 +239,34 @@ imports the new sheet. A renamed count will not match its original ID unless
 its title is changed back. Replace is unavailable when no document ID is
 detected.
 
-### Reconciled CSV export
+### Inventory CSV export
 
 The results screen exports the selected count in sheet order with these columns:
 
 ```text
-SKU,EAN,Description,Category,SizeInches,Expected,Actual,Difference
+Barcode,ProductName,Inspector,Location,Quantity,UoM,SellingPrice
 ```
 
-`Difference` is actual minus expected. Output is UTF-8 with a BOM, comma
-separated, and uses CRLF line endings; fields are quoted when needed. Text
-fields beginning with `=`, `+`, `-`, `@`, tab, or carriage return are prefixed
-with an apostrophe to reduce spreadsheet formula interpretation.
+Every sheet row is included, including zero counts. `Quantity` is the actual
+count, not the expected quantity, and is written as `1.0`, `0.0`, etc.
+`Inspector` and `Location` come from the editable count details.
+`ProductName`, `UoM`, and `SellingPrice` come from the current master catalog.
+`SellingPrice` stays in cents with a decimal suffix: `14999.0` means 149.99,
+matching the inventory-system CSV format.
 
-When opening the file in a spreadsheet, import the EAN column as text to
-preserve leading zeroes. The export is a reconciliation report, not a database
-backup or a file that can be imported as a count sheet.
+For a barcode missing from the catalog, export uses the PDF description and
+saved unit price, with `TK` as the unit. It stops with an explicit error if any
+row lacks a barcode or a price; it does not invent a barcode or a zero price.
+For older sheets with missing data, import the catalog or reimport the PDF.
+
+Output is UTF-8 with a BOM, comma separated, and uses CRLF line endings;
+fields are quoted when needed. Text fields beginning with `=`, `+`, `-`, `@`,
+tab, or carriage return are prefixed with an apostrophe to reduce spreadsheet
+formula interpretation.
+
+When opening the file in a spreadsheet, import the Barcode column as text to
+preserve leading zeroes. The export is not a database backup or a file that can
+be imported into this app as a count sheet.
 
 ## Data and architecture
 
@@ -397,8 +434,8 @@ tested migration; regenerating code alone does not migrate stored data.
   focus.
 - **Camera or photo scan is unavailable:** check device permission and the
   platform limitations above. Test camera features on the target device.
-- **An exported EAN loses leading zeroes:** import the EAN column as text in
-  the spreadsheet application.
+- **An exported barcode loses leading zeroes:** import the Barcode column as
+  text in the spreadsheet application.
 
 ## Licensing
 

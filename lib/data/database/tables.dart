@@ -35,6 +35,7 @@ class CountLineItems extends Table {
   TextColumn get categoryName => text().nullable()();
   IntColumn get sizeInches => integer().nullable()();
   IntColumn get expectedQty => integer()();
+  IntColumn get unitPriceCents => integer().nullable()();
   IntColumn get actualQty => integer().withDefault(const Constant(0))();
   DateTimeColumn get lastScannedAt => dateTime().nullable()();
 }

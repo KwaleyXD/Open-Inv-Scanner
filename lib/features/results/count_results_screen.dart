@@ -166,7 +166,7 @@ class _OrderCard extends ConsumerWidget {
     try {
       final bytes = await ref
           .read(csvExportServiceProvider)
-          .buildReconciledCsvBytes(order.id);
+          .buildInventoryCsvBytes(order.id);
       final uri = await FilePicker.saveFile(
         fileName: CsvExportService.fileNameFor(order),
         bytes: bytes,

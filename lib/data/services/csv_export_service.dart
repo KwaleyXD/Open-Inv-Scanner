@@ -3,49 +3,81 @@ import 'dart:typed_data';
 
 import '../database/app_database.dart';
 
-/// Builds the reconciled count CSV for an order.
+/// Builds the inventory-system CSV for an order, including zero counts.
 class CsvExportService {
   CsvExportService(this._db);
 
   final AppDatabase _db;
 
   static const header = [
-    'SKU',
-    'EAN',
-    'Description',
-    'Category',
-    'SizeInches',
-    'Expected',
-    'Actual',
-    'Difference',
+    'Barcode',
+    'ProductName',
+    'Inspector',
+    'Location',
+    'Quantity',
+    'UoM',
+    'SellingPrice',
   ];
 
   /// UTF-8 with a BOM so Excel detects the encoding of Estonian characters.
-  Future<Uint8List> buildReconciledCsvBytes(int orderId) async {
-    final items = await _db.countLineItemsDao.getLineItems(orderId);
-    return Uint8List.fromList([
-      0xEF,
-      0xBB,
-      0xBF,
-      ...utf8.encode(buildReconciledCsv(items)),
-    ]);
-  }
+  Future<Uint8List> buildInventoryCsvBytes(int orderId) =>
+      _db.transaction(() async {
+        final order = await (_db.select(
+          _db.countOrders,
+        )..where((o) => o.id.equals(orderId))).getSingle();
+        final items = await _db.countLineItemsDao.getLineItems(orderId);
+        final masters = await _db.findMasterItemsByBarcodes(
+          items.map((i) => i.barcode).nonNulls,
+        );
+        return Uint8List.fromList([
+          0xEF,
+          0xBB,
+          0xBF,
+          ...utf8.encode(buildInventoryCsv(order, items, masters)),
+        ]);
+      });
 
-  /// RFC 4180 CSV (comma separated, CRLF line endings), in sheet order.
-  static String buildReconciledCsv(List<CountLineItem> items) {
+  /// RFC 4180 CSV, in sheet order. SellingPrice remains in cents.
+  static String buildInventoryCsv(
+    CountOrder order,
+    List<CountLineItem> items,
+    Map<String, MasterItem> masters,
+  ) {
+    final missingBarcodes = [
+      for (final i in items)
+        if (i.barcode == null || i.barcode!.isEmpty) i.sku,
+    ];
+    if (missingBarcodes.isNotEmpty) {
+      throw StateError(
+        'Missing barcodes for: ${missingBarcodes.join(', ')}. '
+        'Reimport the count sheet with the updated app.',
+      );
+    }
+    final missingPrices = [
+      for (final i in items)
+        if (masters[i.barcode] == null && i.unitPriceCents == null) i.sku,
+    ];
+    if (missingPrices.isNotEmpty) {
+      throw StateError(
+        'Missing selling prices for: ${missingPrices.join(', ')}. '
+        'Import Items.csv or reimport the count sheet with the updated app.',
+      );
+    }
+
     final buffer = StringBuffer()..write('${header.join(',')}\r\n');
     for (final i in items) {
+      final master = masters[i.barcode];
+      final price = master?.sellingPriceCents ?? i.unitPriceCents!;
       buffer
         ..write(
           [
-            _text(i.sku),
-            _text(i.barcode ?? ''),
-            _text(i.description),
-            _text(i.categoryName ?? ''),
-            i.sizeInches?.toString() ?? '',
-            i.expectedQty,
-            i.actualQty,
-            i.actualQty - i.expectedQty,
+            _text(i.barcode!),
+            _text(master?.productName ?? i.description),
+            _text(order.counterName),
+            _text(order.location),
+            '${i.actualQty}.0',
+            _text(master?.uom ?? 'TK'),
+            '$price.0',
           ].join(','),
         )
         ..write('\r\n');
