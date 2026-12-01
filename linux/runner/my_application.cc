@@ -35,6 +35,18 @@ static void my_application_activate(GApplication* application) {
 
   gtk_window_set_title(window, "inventory_scanner");
 
+  g_autoptr(GError) icon_error = nullptr;
+  g_autofree gchar* executable = g_file_read_link("/proc/self/exe", &icon_error);
+  if (executable != nullptr) {
+    g_autofree gchar* directory = g_path_get_dirname(executable);
+    g_autofree gchar* icon_path =
+        g_build_filename(directory, "data", "app_icon.png", nullptr);
+    gtk_window_set_icon_from_file(window, icon_path, &icon_error);
+  }
+  if (icon_error != nullptr) {
+    g_warning("Could not load application icon: %s", icon_error->message);
+  }
+
   g_autoptr(FlDartProject) project = fl_dart_project_new();
   fl_dart_project_set_dart_entrypoint_arguments(
       project, self->dart_entrypoint_arguments);

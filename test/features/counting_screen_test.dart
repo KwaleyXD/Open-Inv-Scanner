@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:inventory_scanner/core/theme/app_theme.dart';
 import 'package:inventory_scanner/data/database/app_database.dart';
 import 'package:inventory_scanner/data/providers.dart';
+import 'package:inventory_scanner/features/counting/camera_scan_gate.dart';
 import 'package:inventory_scanner/features/counting/counting_screen.dart';
 import 'package:inventory_scanner/features/counting/counting_providers.dart';
 import 'package:inventory_scanner/features/counting/scan_feedback.dart';
@@ -284,6 +285,79 @@ void main() {
   });
 
   testWidgets(
+    'manual camera button stays at the bottom and arms a single scan',
+    (tester) async {
+      final original = MobileScannerPlatform.instance;
+      MobileScannerPlatform.instance = _FakeScannerPlatform();
+      addTearDown(() => MobileScannerPlatform.instance = original);
+      await pumpScreen(tester);
+
+      expect(find.byTooltip('Tap to scan'), findsNothing);
+      await tester.tap(find.text('Camera'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Tap to scan'), findsNothing);
+      await tester.tap(find.text('Manual'));
+      await tester.pumpAndSettle();
+
+      final button = find.byTooltip('Tap to scan');
+      expect(button, findsOneWidget);
+      final buttonRect = tester.getRect(button);
+      final scaffoldRect = tester.getRect(find.byType(Scaffold).first);
+      expect(buttonRect.center.dx, closeTo(scaffoldRect.center.dx, 1));
+      expect(buttonRect.bottom, greaterThan(scaffoldRect.bottom - 40));
+      expect(find.byTooltip('Scan Photo'), findsOneWidget);
+
+      const capture = BarcodeCapture(
+        barcodes: [
+          Barcode(
+            rawValue: '4006381333931',
+            corners: [
+              Offset(200, 190),
+              Offset(440, 190),
+              Offset(440, 290),
+              Offset(200, 290),
+            ],
+          ),
+        ],
+      );
+      void detect() => tester
+          .widget<MobileScanner>(find.byType(MobileScanner))
+          .onDetect!(capture);
+      detect();
+      await settleDb(tester);
+      expect(
+        (await db.countLineItemsDao.getLineItems(orderId)).first.actualQty,
+        0,
+      );
+
+      await tester.tap(button);
+      await tester.pump();
+      expect(find.byIcon(Icons.center_focus_strong), findsOneWidget);
+      detect();
+      await settleDb(tester);
+      expect(
+        (await db.countLineItemsDao.getLineItems(orderId)).first.actualQty,
+        1,
+      );
+      expect(find.byTooltip('Tap to scan'), findsOneWidget);
+      expect(find.byIcon(Icons.qr_code_scanner), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      detect();
+      await settleDb(tester);
+      expect(
+        (await db.countLineItemsDao.getLineItems(orderId)).first.actualQty,
+        1,
+      );
+
+      await tester.tap(find.text('Automatic'));
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Tap to scan'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    },
+  );
+
+  testWidgets(
     'camera manual mode requires a tap and delay slider updates its full range',
     (tester) async {
       final original = MobileScannerPlatform.instance;
@@ -295,6 +369,7 @@ void main() {
       final container = ProviderContainer();
       addTearDown(container.dispose);
       final validScans = <String>[];
+      final gate = CameraScanGate();
       await tester.pumpWidget(
         UncontrolledProviderScope(
           container: container,
@@ -302,6 +377,8 @@ void main() {
             theme: AppTheme.light(),
             home: Scaffold(
               body: CameraScannerPanel(
+                gate: gate,
+                onGateChanged: () {},
                 onBarcode: (code) async {
                   validScans.add(code);
                   return true;
@@ -356,20 +433,19 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(validScans, isEmpty);
-      await tester.tap(find.text('Tap to scan'));
-      await tester.pumpAndSettle();
+      gate.arm();
       tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
         outsideCapture,
       );
       await tester.pumpAndSettle();
       expect(validScans, isEmpty);
-      expect(find.text('Tap to scan'), findsNothing);
+      expect(gate.isArmed, isTrue);
       tester.widget<MobileScanner>(find.byType(MobileScanner)).onDetect!(
         capture,
       );
       await tester.pumpAndSettle();
       expect(validScans, ['4006381333931']);
-      expect(find.text('Tap to scan'), findsOneWidget);
+      expect(gate.isArmed, isFalse);
 
       tester.widget<Slider>(find.byType(Slider)).onChanged!(0.1);
       await tester.pumpAndSettle();

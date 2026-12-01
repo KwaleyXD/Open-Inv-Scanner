@@ -120,9 +120,10 @@ Select **Camera** and allow camera access:
 - **Automatic** processes codes as they are detected. A code must be
   absent for at least 1.8 seconds after its last sighting before it can count
   again, preventing a label held in view from counting repeatedly.
-- **Manual** requires **Tap to scan** before every successful scan, including
-  the first. Unknown codes leave it armed so you can aim at the correct label.
-  A deliberate tap allows the same label to be scanned again.
+- **Manual** requires the bottom-center **Tap to scan** button before every
+  successful scan, including the first. Unknown codes leave it armed so you
+  can aim at the correct label. A deliberate tap allows the same label to be
+  scanned again. The button changes color and icon while armed.
 - **Minimum scan delay** sets the interval between successful live-camera
   scans, across all products, from **0.1 to 2.0 seconds** in 0.1-second steps.
   The default is 1.8 seconds. Unknown codes do not start this interval.
@@ -346,8 +347,13 @@ assets/sounds/                 Scan success and error sounds
 test/                          Data, scanning, and widget tests
 ```
 
-The original [app icon](assets/icon/app_icon.png) is kept as source artwork;
-the platform-specific icon files are stored in their respective runner folders.
+The [app icon](assets/icon/app_icon.png) is the source artwork for the platform
+icon files. Android packages include adaptive and legacy launcher icons; install
+a newly built APK to update them (hot reload does not update launcher icons).
+If a launcher still shows an old icon, remove and re-add the home-screen
+shortcut or restart the launcher. Keep the app installed to preserve local data.
+Linux uses the artwork for its window icon; desktop shortcuts require a
+separately configured desktop entry.
 
 ## Dependencies
 

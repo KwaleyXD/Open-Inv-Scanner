@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../data/database/app_database.dart';
 import '../../data/providers.dart';
+import 'camera_scan_gate.dart';
 import 'counting_providers.dart';
 import 'hid_scanner_listener.dart';
 import 'scan_feedback.dart';
@@ -32,6 +33,7 @@ class _CountingScreenState extends ConsumerState<CountingScreen> {
   final _searchFocus = FocusNode();
   final _scrollController = ScrollController();
   final _itemKeys = <int, GlobalKey>{};
+  CameraScanGate _cameraScanGate = CameraScanGate();
 
   int? _highlightedId;
   Timer? _highlightTimer;
@@ -212,8 +214,29 @@ class _CountingScreenState extends ConsumerState<CountingScreen> {
   @override
   Widget build(BuildContext context) {
     final mode = ref.watch(scanModeProvider);
+    final manualCamera =
+        mode == ScanMode.camera &&
+        ref.watch(cameraScanModeProvider) == CameraScanMode.manual;
 
     return Scaffold(
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
+      floatingActionButton: manualCamera
+          ? FloatingActionButton.large(
+              tooltip: 'Tap to scan',
+              backgroundColor: _cameraScanGate.isArmed
+                  ? Theme.of(context).colorScheme.primary
+                  : null,
+              foregroundColor: _cameraScanGate.isArmed
+                  ? Theme.of(context).colorScheme.onPrimary
+                  : null,
+              onPressed: () => setState(_cameraScanGate.arm),
+              child: Icon(
+                _cameraScanGate.isArmed
+                    ? Icons.center_focus_strong
+                    : Icons.qr_code_scanner,
+              ),
+            )
+          : null,
       appBar: AppBar(
         centerTitle: true,
         title: SegmentedButton<ScanMode>(
@@ -231,8 +254,10 @@ class _CountingScreenState extends ConsumerState<CountingScreen> {
             ),
           ],
           selected: {mode},
-          onSelectionChanged: (s) =>
-              ref.read(scanModeProvider.notifier).set(s.first),
+          onSelectionChanged: (s) {
+            if (s.first != mode) _cameraScanGate = CameraScanGate();
+            ref.read(scanModeProvider.notifier).set(s.first);
+          },
         ),
       ),
       body: SafeArea(
@@ -268,11 +293,13 @@ class _CountingScreenState extends ConsumerState<CountingScreen> {
                       Padding(
                         padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                         child: CameraScannerPanel(
+                          gate: _cameraScanGate,
+                          onGateChanged: () => setState(() {}),
                           onBarcode: _onCameraScan,
                           onPhotoBarcodes: _onPhotoBarcodes,
                         ),
                       ),
-                    Expanded(child: _buildList(context)),
+                    Expanded(child: _buildList(context, manualCamera)),
                   ],
                 ),
               ),
@@ -383,7 +410,7 @@ class _CountingScreenState extends ConsumerState<CountingScreen> {
     );
   }
 
-  Widget _buildList(BuildContext context) {
+  Widget _buildList(BuildContext context, bool manualCamera) {
     final items = ref.watch(countingLineItemsProvider(_orderId));
     final query = ref.watch(countingQueryProvider(_orderId));
     // Keep showing the previous list while a new query loads.
@@ -429,7 +456,7 @@ class _CountingScreenState extends ConsumerState<CountingScreen> {
     }
     return ListView.separated(
       controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+      padding: EdgeInsets.fromLTRB(16, 0, 16, manualCamera ? 120 : 24),
       keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       itemCount: list.length,
       separatorBuilder: (_, _) => const SizedBox(height: 8),

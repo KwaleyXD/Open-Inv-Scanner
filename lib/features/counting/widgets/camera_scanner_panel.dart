@@ -13,6 +13,8 @@ class CameraScannerPanel extends ConsumerStatefulWidget {
     super.key,
     required this.onBarcode,
     required this.onPhotoBarcodes,
+    required this.gate,
+    required this.onGateChanged,
   });
 
   /// Handles a live scan and returns whether it matched an item.
@@ -21,13 +23,15 @@ class CameraScannerPanel extends ConsumerStatefulWidget {
   /// Handles every barcode found in a captured photo (with repeats).
   final Future<void> Function(List<String> codes) onPhotoBarcodes;
 
+  final CameraScanGate gate;
+  final VoidCallback onGateChanged;
+
   @override
   ConsumerState<CameraScannerPanel> createState() => _CameraScannerPanelState();
 }
 
 class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
   final _controller = MobileScannerController(detectionTimeoutMs: 100);
-  final _gate = CameraScanGate();
   bool _capturing = false;
 
   @override
@@ -63,8 +67,10 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
       for (final b in capture.barcodes)
         if (b.rawValue?.trim() case final v? when v.isNotEmpty) v,
     };
+    final gate = widget.gate;
+    final wasArmed = gate.isArmed;
     try {
-      await _gate.handle(
+      await gate.handle(
         codes,
         sightedCodes: sightedCodes,
         manual: ref.read(cameraScanModeProvider) == CameraScanMode.manual,
@@ -76,11 +82,12 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
         ScaffoldMessenger.of(context)
             .showSnackBar(SnackBar(content: Text('Camera scan failed: $e')));
       }
+    } finally {
+      if (mounted && identical(gate, widget.gate) && wasArmed != gate.isArmed) {
+        widget.onGateChanged();
+      }
     }
-    if (mounted) setState(() {});
   }
-
-  void _arm() => setState(_gate.arm);
 
   Future<void> _scanPhoto() async {
     final messenger = ScaffoldMessenger.of(context);
@@ -165,20 +172,6 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
                         ),
                       ),
                     ),
-                    if (mode == CameraScanMode.manual && !_gate.isArmed)
-                      Material(
-                        color: scheme.scrim.withValues(alpha: 0.45),
-                        child: InkWell(
-                          onTap: _arm,
-                          child: Center(
-                            child: FilledButton.icon(
-                              onPressed: _arm,
-                              icon: const Icon(Icons.qr_code_scanner),
-                              label: const Text('Tap to scan'),
-                            ),
-                          ),
-                        ),
-                      ),
                     Positioned(
                       right: 8,
                       top: 8,
@@ -222,7 +215,7 @@ class _CameraScannerPanelState extends ConsumerState<CameraScannerPanel> {
                           ref
                               .read(cameraScanModeProvider.notifier)
                               .set(s.first);
-                          setState(_gate.disarm);
+                          widget.gate.disarm();
                         },
                       ),
                     ),
