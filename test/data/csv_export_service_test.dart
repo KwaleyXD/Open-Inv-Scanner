@@ -115,15 +115,15 @@ void main() {
     );
   });
 
-  test('exports missing barcodes as empty fields without dropping rows', () async {
+  test('exports the SKU for missing barcodes without dropping rows', () async {
     await addLine(2, barcode: '', description: 'Empty barcode', actual: 2);
     await addLine(1, barcode: null, description: 'No barcode', actual: 1);
     await addLine(3);
 
     expect((await export()).split('\r\n'), [
       'Barcode,ProductName,Inspector,Location,Quantity,UoM,SellingPrice',
-      ',No barcode,INNO,MYYGISAAL - KEYBOARDS,1.0,TK,9999.0',
-      ',Empty barcode,INNO,MYYGISAAL - KEYBOARDS,2.0,TK,9999.0',
+      'SKU1,No barcode,INNO,MYYGISAAL - KEYBOARDS,1.0,TK,9999.0',
+      'SKU2,Empty barcode,INNO,MYYGISAAL - KEYBOARDS,2.0,TK,9999.0',
       '8887910072448,PDF description,INNO,MYYGISAAL - KEYBOARDS,0.0,TK,9999.0',
       '',
     ]);

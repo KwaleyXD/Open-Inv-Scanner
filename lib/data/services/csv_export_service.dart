@@ -61,7 +61,7 @@ class CsvExportService {
       buffer
         ..write(
           [
-            _text(i.barcode ?? ''),
+            _text(_barcodeOrSku(i)),
             _text(master?.productName ?? i.description),
             _text(order.counterName),
             _text(order.location),
@@ -73,6 +73,13 @@ class CsvExportService {
         ..write('\r\n');
     }
     return buffer.toString();
+  }
+
+  /// Lines without a barcode export their SKU so the importing system can
+  /// still match the row.
+  static String _barcodeOrSku(CountLineItem i) {
+    final barcode = i.barcode;
+    return barcode == null || barcode.isEmpty ? i.sku : barcode;
   }
 
   static String fileNameFor(CountOrder order) {
