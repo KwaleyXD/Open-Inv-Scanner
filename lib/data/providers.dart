@@ -27,6 +27,10 @@ final countOrdersDaoProvider = Provider(
   (ref) => ref.watch(appDatabaseProvider).countOrdersDao,
 );
 
+final countLineItemsDaoProvider = Provider(
+  (ref) => ref.watch(appDatabaseProvider).countLineItemsDao,
+);
+
 final countOrderSummariesProvider = StreamProvider<List<CountOrderSummary>>(
   (ref) => ref.watch(countOrdersDaoProvider).watchOrderSummaries(),
 );

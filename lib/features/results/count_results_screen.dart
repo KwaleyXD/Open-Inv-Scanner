@@ -2,6 +2,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/settings/mark_all_correct_provider.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/utils/count_date.dart';
 import '../../data/database/app_database.dart';
@@ -183,6 +184,33 @@ class _OrderCard extends ConsumerWidget {
     }
   }
 
+  Future<void> _markAllCorrect(BuildContext context, WidgetRef ref) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        icon: const Icon(Icons.done_all),
+        title: const Text('Mark all correct?'),
+        content: Text(
+          'Every item in "${order.title}" will be set to its expected '
+          'quantity, replacing the counted quantities.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Mark all correct'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(countLineItemsDaoProvider).markAllCorrect(order.id);
+    if (context.mounted) _showMessage(context, 'All items marked correct');
+  }
+
   Future<void> _delete(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -312,6 +340,17 @@ class _OrderCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   const SizedBox(height: 12),
+                  if (ref.watch(markAllCorrectEnabledProvider)) ...[
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton.tonalIcon(
+                        onPressed: () => _markAllCorrect(context, ref),
+                        icon: const Icon(Icons.done_all),
+                        label: const Text('Mark all correct'),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                   Row(
                     children: [
                       IconButton.outlined(

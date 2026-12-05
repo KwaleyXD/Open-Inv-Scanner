@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/settings/mark_all_correct_provider.dart';
 import '../../core/theme/theme_mode_provider.dart';
 import '../../data/database/app_database.dart';
 import '../../data/providers.dart';
@@ -221,6 +222,17 @@ class _SettingsSheet extends ConsumerWidget {
                 onSelectionChanged: (s) =>
                     ref.read(themeModeProvider.notifier).setThemeMode(s.first),
               ),
+            ),
+            const SizedBox(height: 16),
+            SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Mark all correct button'),
+              subtitle: const Text(
+                'Show a button on each count result to set every quantity '
+                'to its expected value',
+              ),
+              value: ref.watch(markAllCorrectEnabledProvider),
+              onChanged: ref.read(markAllCorrectEnabledProvider.notifier).set,
             ),
           ],
         ),

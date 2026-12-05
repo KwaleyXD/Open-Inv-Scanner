@@ -156,6 +156,16 @@ void main() {
     expect(updated.lastScannedAt, isNotNull);
   });
 
+  test('markAllCorrect sets every line to its expected quantity', () async {
+    await db
+        .into(db.countLineItems)
+        .insert(item(1, 'X', expected: 7, actual: 9));
+    await dao.markAllCorrect(orderId);
+    final rows = await dao.getLineItems(orderId);
+    expect(rows.every((r) => r.actualQty == r.expectedQty), isTrue);
+    expect(rows.every((r) => r.lastScannedAt != null), isTrue);
+  });
+
   test('scan counts the first unfilled line with the barcode', () async {
     await db.into(db.countLineItems).insert(item(5, 'E', barcode: '600123'));
 

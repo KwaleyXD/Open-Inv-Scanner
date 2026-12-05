@@ -141,6 +141,17 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
     );
   }
 
+  /// Sets every line of the order to its expected quantity.
+  Future<void> markAllCorrect(int orderId) {
+    final t = countLineItems;
+    return (update(t)..where((t) => t.orderId.equals(orderId))).write(
+      CountLineItemsCompanion.custom(
+        actualQty: t.expectedQty,
+        lastScannedAt: Variable(DateTime.now()),
+      ),
+    );
+  }
+
   /// Atomically adds [delta]; a no-op if the result would be negative.
   Future<void> adjustActualQty(int lineId, int delta) {
     final t = countLineItems;

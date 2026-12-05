@@ -334,6 +334,7 @@ Home / counting / results screens
 lib/
   main.dart                    App entry point and theme wiring
   core/theme/                  Material 3 theme and theme-mode state
+  core/settings/               Session settings (optional "Mark all correct" button)
   core/utils/                  Count-date formatting and parsing
   data/database/               Drift tables, DAOs, and generated code
   data/services/               CSV import/export and PDF import
