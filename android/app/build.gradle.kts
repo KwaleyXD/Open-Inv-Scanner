@@ -31,8 +31,11 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // Releases are signed with this machine's debug keystore
+            // (~/.android/debug.keystore). Android only installs an update
+            // over an existing app when the signing key matches and the
+            // versionCode (the +N in pubspec.yaml) is higher, so keep using
+            // the same keystore and raise +N for every release.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
