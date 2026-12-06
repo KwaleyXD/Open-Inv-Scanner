@@ -5,8 +5,10 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inventory_scanner/data/database/app_database.dart';
 import 'package:inventory_scanner/data/services/csv_export_service.dart';
+import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   late AppDatabase db;
   late int orderId;
 
@@ -115,18 +117,30 @@ void main() {
     );
   });
 
-  test('exports the SKU for missing barcodes without dropping rows', () async {
+  test('exports barcode-less products only in the manual-entry PDF', () async {
     await addLine(2, barcode: '', description: 'Empty barcode', actual: 2);
     await addLine(1, barcode: null, description: 'No barcode', actual: 1);
     await addLine(3);
+    await addLine(4, barcode: '0', description: 'Zero barcode', price: null);
 
     expect((await export()).split('\r\n'), [
       'Barcode,ProductName,Inspector,Location,Quantity,UoM,SellingPrice',
-      'SKU1,No barcode,INNO,MYYGISAAL - KEYBOARDS,1.0,TK,9999.0',
-      'SKU2,Empty barcode,INNO,MYYGISAAL - KEYBOARDS,2.0,TK,9999.0',
       '8887910072448,PDF description,INNO,MYYGISAAL - KEYBOARDS,0.0,TK,9999.0',
       '',
     ]);
+    final bytes = await CsvExportService(db)
+        .buildManualEntriesPdfBytes(orderId);
+    final document = PdfDocument(inputBytes: bytes!);
+    try {
+      final text = PdfTextExtractor(document).extractText();
+      expect(text, contains('SKU1'));
+      expect(text, contains('No barcode'));
+      expect(text, contains('Empty barcode'));
+      expect(text, contains('Zero barcode'));
+      expect(text, isNot(contains('PDF description')));
+    } finally {
+      document.dispose();
+    }
   });
 
   test('missing price fails even when the barcode is missing', () async {
@@ -138,9 +152,43 @@ void main() {
         isA<StateError>().having(
           (e) => e.message,
           'message',
-          contains('Missing selling prices for: SKU1, SKU2'),
+          contains('Missing selling prices for: SKU2'),
         ),
       ),
+    );
+  });
+
+  test(
+    'manual PDF paginates and includes the final counted quantity',
+    () async {
+      for (var i = 1; i <= 100; i++) {
+        await addLine(
+          i,
+          barcode: null,
+          description: 'Product $i',
+          actual: 1234,
+        );
+      }
+      final bytes = await CsvExportService(db)
+          .buildManualEntriesPdfBytes(orderId);
+      final document = PdfDocument(inputBytes: bytes!);
+      try {
+        expect(document.pages.count, greaterThan(1));
+        final text = PdfTextExtractor(document).extractText();
+        expect(text, contains('SKU100'));
+        expect(text, contains('Product 100'));
+        expect(text, contains('1234'));
+      } finally {
+        document.dispose();
+      }
+    },
+  );
+
+  test('no manual PDF is produced when every product has an EAN', () async {
+    await addLine(1);
+    expect(
+      await CsvExportService(db).buildManualEntriesPdfBytes(orderId),
+      isNull,
     );
   });
 

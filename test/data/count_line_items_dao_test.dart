@@ -77,6 +77,44 @@ void main() {
 
   tearDown(() => db.close());
 
+  test(
+    'exact catalog names allow alternate EANs in scans and photos',
+    () async {
+      await db.batch((b) {
+        b.insertAll(db.masterItems, [
+          MasterItemsCompanion.insert(
+            barcode: '600123',
+            productName: 'Same product',
+            uom: 'TK',
+            sellingPriceCents: 100,
+          ),
+          MasterItemsCompanion.insert(
+            barcode: '600124',
+            productName: 'Same product',
+            uom: 'TK',
+            sellingPriceCents: 100,
+          ),
+          MasterItemsCompanion.insert(
+            barcode: '600125',
+            productName: 'same product',
+            uom: 'TK',
+            sellingPriceCents: 100,
+          ),
+        ]);
+      });
+      final match = await dao.scanBarcode(orderId, '600124');
+      expect(match!.sku, 'D');
+      expect(match.actualQty, 10);
+      final photos = await dao.findLinesByBarcodes(orderId, [
+        '600124',
+        '600125',
+      ]);
+      expect(photos['600124']!.sku, 'D');
+      expect(photos.containsKey('600125'), isFalse);
+      expect(await dao.scanBarcode(orderId, '600125'), isNull);
+    },
+  );
+
   test('status filters', () async {
     Future<List<String>> by(LineItemStatusFilter s) async =>
         skus(await dao.getLineItems(orderId, LineItemQuery(status: s)));
@@ -264,6 +302,10 @@ void main() {
       NativeDatabase.memory(
         setup: (raw) {
           raw.execute('''
+        CREATE TABLE master_items (
+          barcode TEXT NOT NULL PRIMARY KEY, product_name TEXT NOT NULL,
+          uom TEXT NOT NULL, selling_price_cents INTEGER NOT NULL
+        );
         CREATE TABLE count_orders (
           id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL,
           count_date TEXT NOT NULL, location TEXT NOT NULL,

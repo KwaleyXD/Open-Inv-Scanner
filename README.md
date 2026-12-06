@@ -217,7 +217,7 @@ the extracted text positions to interpret rows. There is no OCR.
 
 Numeric EAN-8, UPC-A (12 digits), EAN-13, and GTIN-14 values are retained as
 barcode text, including leading zeroes. A line without one can still be counted
-manually or by SKU and is exported with its SKU in the Barcode field. UPC-A and its
+manually or by SKU and is exported in a separate manual-entry PDF. UPC-A and its
 zero-prefixed EAN-13 representation match the same product during catalog lookup,
 live/HID scanning, and photo confirmation; other leading zeroes are not removed.
 Wrapped SKU and description cells are joined around their price/quantity row.
@@ -249,7 +249,7 @@ The results screen exports the selected count in sheet order with these columns:
 Barcode,ProductName,Inspector,Location,Quantity,UoM,SellingPrice
 ```
 
-Every sheet row is included, including zero counts. `Quantity` is the actual
+Every sheet row with an EAN is included, including zero counts. `Quantity` is the actual
 count, not the expected quantity, and is written as `1.0`, `0.0`, etc.
 `Inspector` and `Location` come from the editable count details.
 `ProductName`, `UoM`, and `SellingPrice` come from the current master catalog.
@@ -257,10 +257,20 @@ count, not the expected quantity, and is written as `1.0`, `0.0`, etc.
 matching the inventory-system CSV format.
 
 For a barcode missing from the catalog or sheet, export uses the PDF description
-and saved unit price, with `TK` as the unit. Rows without a barcode use their SKU in the
-`Barcode` field. Export stops with an explicit error if any row lacks a price;
+and saved unit price, with `TK` as the unit. Rows without a barcode (including
+the placeholder `0`) are excluded from the BC CSV. Use **Export products without
+EAN (PDF)** on the sheet's results card to save their product numbers, names and
+actual counted quantities for manual entry. They do not require a selling price.
+Export stops with an explicit error if any CSV row lacks a price;
 it does not invent a zero price.
 For older sheets with missing data, import the catalog or reimport the PDF.
+
+Alternate EANs in the imported catalog count toward the same sheet product when
+their catalog product names match exactly (case-sensitive). Similar names are
+not matched, and a barcode-less PDF row is not assigned an EAN by guessing its
+description. The PDF still supplies product numbers, expected quantities and
+sheet categories/order; the catalog supplies export names, units and prices
+when the sheet EAN matches.
 
 Output is UTF-8 with a BOM, comma separated, and uses CRLF line endings;
 fields are quoted when needed. Text fields beginning with `=`, `+`, `-`, `@`,

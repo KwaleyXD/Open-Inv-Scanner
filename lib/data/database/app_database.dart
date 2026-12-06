@@ -163,10 +163,14 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
     return transaction(() async {
       final t = countLineItems;
       final code = barcode.trim();
+      final aliases = await _catalogAliases({code});
       final line =
           await (select(t)
                 ..where((t) => t.orderId.equals(orderId))
-                ..where((t) => _scanCodeCondition(t, [code]))
+                ..where(
+                  (t) =>
+                      _scanCodeCondition(t, aliases[code]!, skuCodes: {code}),
+                )
                 ..orderBy([
                   (t) =>
                       OrderingTerm.desc(t.barcode.isIn(barcodeVariants(code))),
@@ -186,10 +190,35 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
 
   Expression<bool> _scanCodeCondition(
     $CountLineItemsTable t,
-    Iterable<String> codes,
-  ) =>
+    Iterable<String> codes, {
+    required Iterable<String> skuCodes,
+  }) =>
       t.barcode.isIn(codes.expand(barcodeVariants).toSet()) |
-      ((t.barcode.isNull() | t.barcode.equals('')) & t.sku.isIn(codes));
+      ((t.barcode.isNull() | t.barcode.equals('')) & t.sku.isIn(skuCodes));
+
+  Future<Map<String, Set<String>>> _catalogAliases(Set<String> codes) async {
+    final db = attachedDatabase;
+    final masters = await db.findMasterItemsByBarcodes(codes);
+    final names = masters.values
+        .map((m) => m.productName)
+        .where((name) => name.isNotEmpty)
+        .toSet();
+    final aliases = <String, Set<String>>{};
+    final nameList = names.toList();
+    for (var i = 0; i < nameList.length; i += 500) {
+      final chunk = nameList.sublist(i, (i + 500).clamp(0, nameList.length));
+      final rows = await (db.select(
+        db.masterItems,
+      )..where((m) => m.productName.isIn(chunk))).get();
+      for (final row in rows) {
+        aliases.putIfAbsent(row.productName, () => {}).add(row.barcode);
+      }
+    }
+    return {
+      for (final code in codes)
+        code: {code, ...?aliases[masters[code]?.productName]},
+    };
+  }
 
   /// Applies several scans in one transaction, e.g. from a photo.
   /// [counts] maps barcode to the number of units seen. Unknown barcodes
@@ -218,10 +247,17 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
   ) async {
     final codes = barcodes.map((b) => b.trim()).toSet();
     if (codes.isEmpty) return {};
+    final aliases = await _catalogAliases(codes);
     final rows =
         await (select(countLineItems)
               ..where(
-                (t) => t.orderId.equals(orderId) & _scanCodeCondition(t, codes),
+                (t) =>
+                    t.orderId.equals(orderId) &
+                    _scanCodeCondition(
+                      t,
+                      aliases.values.expand((v) => v),
+                      skuCodes: codes,
+                    ),
               )
               ..orderBy([
                 (t) => OrderingTerm.asc(t.sheetIndex),
@@ -230,8 +266,11 @@ class CountLineItemsDao extends DatabaseAccessor<AppDatabase>
             .get();
     final result = <String, CountLineItem>{};
     for (final code in codes) {
-      final variants = barcodeVariants(code);
+      final variants = aliases[code]!.expand(barcodeVariants).toSet();
       final match =
+          rows
+              .where((r) => barcodeVariants(code).contains(r.barcode))
+              .firstOrNull ??
           rows.where((r) => variants.contains(r.barcode)).firstOrNull ??
           rows
               .where(

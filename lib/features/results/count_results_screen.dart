@@ -214,6 +214,30 @@ class _OrderCard extends ConsumerWidget {
     if (context.mounted) _showMessage(context, 'Count deleted');
   }
 
+  Future<void> _exportManualEntries(BuildContext context, WidgetRef ref) async {
+    try {
+      final bytes = await ref
+          .read(csvExportServiceProvider)
+          .buildManualEntriesPdfBytes(order.id);
+      if (!context.mounted) return;
+      if (bytes == null) {
+        _showMessage(context, 'No products without a barcode in this sheet');
+        return;
+      }
+      final name = CsvExportService.manualEntriesFileNameFor(order);
+      final uri = await FilePicker.saveFile(
+        fileName: name,
+        bytes: bytes,
+        mimeType: 'application/pdf',
+      );
+      if (uri != null && context.mounted) {
+        _showMessage(context, 'Exported $name');
+      }
+    } catch (e) {
+      if (context.mounted) _showMessage(context, 'PDF export failed: $e');
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -312,6 +336,12 @@ class _OrderCard extends ConsumerWidget {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   const SizedBox(height: 12),
+                  OutlinedButton.icon(
+                    onPressed: () => _exportManualEntries(context, ref),
+                    icon: const Icon(Icons.picture_as_pdf_outlined),
+                    label: const Text('Export products without EAN (PDF)'),
+                  ),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
                       IconButton.outlined(

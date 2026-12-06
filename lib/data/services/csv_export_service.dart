@@ -1,9 +1,11 @@
 import 'dart:convert';
-import 'dart:typed_data';
+
+import 'package:flutter/services.dart';
+import 'package:syncfusion_flutter_pdf/pdf.dart';
 
 import '../database/app_database.dart';
 
-/// Builds the inventory-system CSV for an order, including zero counts.
+/// Builds the inventory-system CSV and a separate manual-entry PDF.
 class CsvExportService {
   CsvExportService(this._db);
 
@@ -43,6 +45,7 @@ class CsvExportService {
     List<CountLineItem> items,
     Map<String, MasterItem> masters,
   ) {
+    items = items.where((i) => !_needsManualEntry(i)).toList();
     final missingPrices = [
       for (final i in items)
         if (masters[i.barcode] == null && i.unitPriceCents == null) i.sku,
@@ -61,7 +64,7 @@ class CsvExportService {
       buffer
         ..write(
           [
-            _text(_barcodeOrSku(i)),
+            _text(i.barcode!),
             _text(master?.productName ?? i.description),
             _text(order.counterName),
             _text(order.location),
@@ -75,12 +78,67 @@ class CsvExportService {
     return buffer.toString();
   }
 
-  /// Lines without a barcode export their SKU so the importing system can
-  /// still match the row.
-  static String _barcodeOrSku(CountLineItem i) {
-    final barcode = i.barcode;
-    return barcode == null || barcode.isEmpty ? i.sku : barcode;
+  static bool _needsManualEntry(CountLineItem i) =>
+      i.barcode == null || i.barcode!.trim().isEmpty || i.barcode == '0';
+
+  Future<Uint8List?> buildManualEntriesPdfBytes(int orderId) async {
+    final (order, items) = await _db.transaction(() async {
+      final order = await (_db.select(
+        _db.countOrders,
+      )..where((o) => o.id.equals(orderId))).getSingle();
+      final items = await _db.countLineItemsDao.getLineItems(orderId);
+      return (order, items.where(_needsManualEntry).toList());
+    });
+    if (items.isEmpty) return null;
+    final fontData = await rootBundle.load('assets/fonts/Roboto-Regular.ttf');
+    final font = PdfTrueTypeFont(
+      fontData.buffer.asUint8List(
+        fontData.offsetInBytes,
+        fontData.lengthInBytes,
+      ),
+      10,
+    );
+    final document = PdfDocument();
+    try {
+      final grid = PdfGrid();
+      grid.columns.add(count: 3);
+      grid.style.font = font;
+      grid.repeatHeader = true;
+      final header = grid.headers.add(1).single;
+      for (var i = 0; i < 3; i++) {
+        header.cells[i].value = [
+          'Product NR',
+          'Product name',
+          'Counted amount',
+        ][i];
+      }
+      for (final item in items) {
+        final row = grid.rows.add();
+        row.cells[0].value = item.sku;
+        row.cells[1].value = item.description;
+        row.cells[2].value = '${item.actualQty}';
+      }
+      final page = document.pages.add();
+      final width = page.getClientSize().width;
+      page.graphics.drawString(
+        '${order.title} - manual entry\n${order.countDate}\n'
+        '${order.location} / ${order.counterName}',
+        font,
+        bounds: Rect.fromLTWH(0, 0, width, 65),
+      );
+      grid.draw(
+        page: page,
+        bounds: Rect.fromLTWH(0, 75, width, 0),
+        format: PdfLayoutFormat(layoutType: PdfLayoutType.paginate),
+      );
+      return Uint8List.fromList(await document.save());
+    } finally {
+      document.dispose();
+    }
   }
+
+  static String manualEntriesFileNameFor(CountOrder order) =>
+      '${fileNameFor(order).replaceFirst(RegExp(r'\.csv$'), '')}_manual.pdf';
 
   static String fileNameFor(CountOrder order) {
     final base = '${order.title}_${order.countDate}'.replaceAll(
